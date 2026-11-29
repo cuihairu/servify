@@ -45,10 +45,10 @@ type App struct {
 	ShutdownHooks     []func() error
 }
 
-// initLogging 与 buildEventBus 是包级 seam（默认值即生产实现），仅用于
-// 测试注入防御性分支：InitLogging 正常路径恒返回非 nil logger，其 nil
-// 兜底不可经真实实现触达；BuildEventBus 的错误路径需要 redis client 已
-// 建立后失败，同样只能注入。
+// initLogging and buildEventBus are package-level seams (defaults are the production
+// implementations), used only for defensive test injection: InitLogging's normal path
+// always returns a non-nil logger so its nil fallback is unreachable via the real
+// implementation; BuildEventBus' error path needs a redis client failing after creation -- also inject-only.
 var (
 	initLogging   = InitLogging
 	buildEventBus = BuildEventBus
@@ -205,7 +205,7 @@ func (a *App) Shutdown(ctx context.Context) error {
 }
 
 func BuildEmbeddingProvider(cfg *config.Config) (embedding.Provider, error) {
-	// 实现已下沉到 app/server（pgvector 装配同包复用，app/server 不能反向
-	// import bootstrap）；保持本签名以兼容 bootstrap 内既有调用与测试。
+	// The implementation moved down into app/server (pgvector wiring is reused in-package;
+	// app/server cannot import bootstrap back); this signature stays for existing callers and tests in bootstrap.
 	return appserver.BuildEmbeddingProviderFromConfig(cfg)
 }

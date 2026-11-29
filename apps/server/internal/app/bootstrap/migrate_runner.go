@@ -76,9 +76,9 @@ func UsesVersionedMigrations(driver string) bool {
 	return normalizedDatabaseDriver(DatabaseOptions{Driver: driver}) == "postgres"
 }
 
-// newMigrationsSource / newSchemaMigrator 是包级 seam（默认即生产实现）。
-// 嵌入式 FS 编译期保证有效、两处构造参数恒非空，生产路径这两个错误分支
-// 不可达，仅测试注入以保持防御性错误传播。
+// newMigrationsSource / newSchemaMigrator are package-level seams (defaults are the production
+// implementations). The embedded FS is compile-time valid and both constructor arguments
+// are always non-empty, so these error branches are unreachable in production (defensive test injection only).
 var (
 	newMigrationsSource = iofs.New
 	newSchemaMigrator   = migrate.NewWithInstance
@@ -89,10 +89,10 @@ var (
 // which is treated as success. A dirty migration state fails loudly so a
 // broken rollout is never silently ignored.
 //
-// 迁移在专用连接上执行：golang-migrate 的 postgres driver.Close() 会连带关闭
-// 传入的 *sql.DB——若直接传主连接池，迁移一结束服务主池就被关掉（表现为
-// "sql: database is closed"）。专用连接从 dialector 里的 DSN 重建，跑完即弃；
-// dialector 不携带 DSN 时（测试桩/非 postgres 方言）保持直接使用 db 的旧路径。
+// Migrations run on a dedicated connection: golang-migrate's postgres driver.Close() also closes
+// the passed *sql.DB -- passing the main pool directly would close the service's pool right after
+// migrations finish ("sql: database is closed"). The dedicated connection is rebuilt from the DSN
+// in the dialector and discarded after; with no DSN in the dialector (test stubs/non-postgres dialects), the legacy direct-db path stays.
 func RunMigrations(db *gorm.DB) error {
 	sqlDB, err := db.DB()
 	if err != nil {
@@ -104,14 +104,14 @@ func RunMigrations(db *gorm.DB) error {
 		if err != nil {
 			return fmt.Errorf("migrations: open dedicated connection: %w", err)
 		}
-		defer func() { _ = dedicated.Close() }() // 清理路径 best-effort
+		defer func() { _ = dedicated.Close() }() // cleanup is best effort
 		target = dedicated
 	}
 	driver, err := mgpostgres.WithInstance(target, &mgpostgres.Config{})
 	if err != nil {
 		return fmt.Errorf("migrations: build driver: %w", err)
 	}
-	defer func() { _ = driver.Close() }() // 清理路径 best-effort
+	defer func() { _ = driver.Close() }() // cleanup is best effort
 
 	src, err := newMigrationsSource(migrationsFS, "migrations")
 	if err != nil {
@@ -127,8 +127,8 @@ func RunMigrations(db *gorm.DB) error {
 	return nil
 }
 
-// postgresDSNFromDialector 从 gorm postgres dialector 提取原始 DSN；方言不
-// 匹配时返回空（调用方回退到直接使用传入的连接池）。
+// postgresDSNFromDialector extracts the raw DSN from a gorm postgres dialector; returns empty
+// on dialect mismatch (the caller falls back to using the supplied pool directly).
 func postgresDSNFromDialector(db *gorm.DB) string {
 	if db == nil || db.Config == nil || db.Dialector == nil {
 		return ""
@@ -139,9 +139,9 @@ func postgresDSNFromDialector(db *gorm.DB) string {
 	return ""
 }
 
-// openDedicatedMigrationsConn 是 seam（默认即生产实现），测试注入以覆盖
-// 专用连接的错误分支而不依赖真实 PG。DisableAutomaticPing 跳过 Open 时的
-// 探活——紧随其后的迁移首条 SQL 自会建立连接，连不上会在 migrate.Up 报错。
+// openDedicatedMigrationsConn is a seam (default is the production implementation); tests inject
+// it to cover the dedicated-connection error branch without a real PG. DisableAutomaticPing skips
+// the Open-time probe -- the first migration SQL establishes the connection, and failures surface in migrate.Up.
 var openDedicatedMigrationsConn = func(dsn string) (*sql.DB, error) {
 	dedicated, err := gorm.Open(postgres.Open(dsn), &gorm.Config{DisableAutomaticPing: true})
 	if err != nil {

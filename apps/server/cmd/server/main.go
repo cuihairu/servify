@@ -14,10 +14,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// main 是薄入口：config 加载 + 共享启动编排（RunStandalone）。装配细节
-// （观测接线、数据库重试、schema 管理、runtime/workers/HTTP server 生命周期
-// 与统一 shutdown）全部收口在 bootstrap 层，与 cmd/cli run 共享同一编排根；
-// 测试 seam 一并托管在 bootstrap.ApplyFault（见 server_seams_test.go）。
+// main is a thin entry point: config loading + shared startup orchestration (RunStandalone).
+// Wiring details (observability, database retries, schema management, runtime/workers/
+// HTTP server lifecycle and unified shutdown) all live in the bootstrap layer, sharing the
+// same orchestration root as cmd/cli run; test seams are hosted in bootstrap.ApplyFault (see server_seams_test.go).
 func main() {
 	cfg, err := appbootstrap.LoadConfig("")
 	if err != nil {

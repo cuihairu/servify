@@ -24,12 +24,14 @@ func init() {
 	rootCmd.AddCommand(runCmd)
 }
 
-// run 是薄入口：config 加载 + 共享启动编排（bootstrap.RunStandalone，与
-// cmd/server 同一编排根）。差异仅三点：不传启动 flags（只吃 env/cfg 默认值，
-// DB_DRIVER/DB_DSN/SERVIFY_PORT 经 ResolveRuntimeOverrides 生效）、不做迁移
-// （期望预迁移的库）、不注册后台 workers（轻量本地运行定位）。路由面即
-// BuildRouter 全量（生产同源）。测试 seam 托管在 bootstrap.ApplyFault
-// （见 cli_shutdown_test.go 的子进程注入）。
+// run is a thin entry point: config loading + shared startup orchestration
+// (bootstrap.RunStandalone, the same orchestration root as cmd/server). Only
+// three differences: no startup flags (env/cfg defaults only, with
+// DB_DRIVER/DB_DSN/SERVIFY_PORT applied via ResolveRuntimeOverrides), no
+// migrations (expects a pre-migrated database), and no background workers
+// (lightweight local-run orientation). The router surface is the full
+// BuildRouter (same as production). Test seams live in bootstrap.ApplyFault
+// (see the subprocess injection in cli_shutdown_test.go).
 func run(cmd *cobra.Command, args []string) {
 	cfg, err := appbootstrap.LoadConfig("")
 	if err != nil {
@@ -37,8 +39,9 @@ func run(cmd *cobra.Command, args []string) {
 	}
 	if err := appbootstrap.RunStandalone(cfg, appbootstrap.StandaloneOptions{
 		RegisterWorkers: func(app *appbootstrap.App, cfg *config.Config, db *gorm.DB, rt *appserver.Runtime) {
-			// CLI 保持轻量本地运行定位，但仍需投递事务性 ticket.created
-			// outbox 行（否则创建事件永久停留）。
+			// The CLI stays lightweight for local runs, but still needs to
+			// deliver transactional ticket.created outbox rows (otherwise
+			// creation events sit forever).
 			appworker.RegisterTicketOutboxWorker(app, app.Logger, rt)
 		},
 		EventBusDecorator: func(bus eventbus.Bus, logger *logrus.Logger) eventbus.Bus {

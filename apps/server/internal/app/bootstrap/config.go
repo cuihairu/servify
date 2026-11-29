@@ -28,7 +28,7 @@ func LoadConfig(configPath string) (*config.Config, error) {
 	// This ensures ${DIFY_ENABLED} becomes "true"/"false" string before bool conversion
 	expandedPath := expandEnvVarsInConfig(configPath)
 	if expandedPath != "" {
-		defer func() { _ = os.Remove(expandedPath) }() // 清理 best-effort
+		defer func() { _ = os.Remove(expandedPath) }() // cleanup is best effort
 		configPath = expandedPath
 	}
 
@@ -153,9 +153,9 @@ func serverPortFromEnv(defaultPort int) int {
 	return defaultPort
 }
 
-// createExpandedConfigFile 是包级 seam（默认 os.CreateTemp），测试注入
-// 已关闭的文件以覆盖 WriteString 失败后的清理分支（真实临时文件在创建
-// 后立即写入，写失败仅出现于磁盘故障等不可注入场景）。
+// createExpandedConfigFile is a package-level seam (default os.CreateTemp); tests inject
+// an already-closed file to cover the cleanup branch after WriteString fails (a real temp
+// file is written right after creation; write failure only occurs in uninjectable disk-fault scenarios).
 var createExpandedConfigFile = os.CreateTemp
 
 // expandEnvVarsInConfig reads the config file, expands ${VAR} environment variables,
@@ -202,8 +202,8 @@ func expandEnvVarsInConfig(configPath string) string {
 		_ = os.Remove(tmpFile.Name())
 		return ""
 	}
-	// 收尾 Close best-effort：新写临时文件的 Close 实际不会失败（WriteString
-	// 已验写路径），且本地文件句柄无法注入故障；真失败由读取方报错兜底。
+	// Final Close is best effort: closing a freshly written temp file cannot actually fail
+	// (WriteString already validated the write path) and local file handles cannot inject faults; real failures surface at the reader.
 	_ = tmpFile.Close()
 
 	return tmpFile.Name()
@@ -253,8 +253,8 @@ func applyConfigEnvOverrides(cfg *config.Config) {
 		cfg.WeKnora.KnowledgeBaseID = v
 	}
 
-	// WebRTC ICE（docs/TURN_DEPLOYMENT.md）：TURN secret 属敏感配置，
-	// 生产经 env 注入而非落配置文件。
+	// WebRTC ICE (docs/TURN_DEPLOYMENT.md): the TURN secret is sensitive config,
+	// injected via env in production rather than stored in config files.
 	if v := os.Getenv("WEBRTC_STUN_SERVERS"); v != "" {
 		cfg.WebRTC.STUNServers = strings.Split(v, ",")
 	}

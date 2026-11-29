@@ -1,7 +1,7 @@
--- 000013: 会话访客已读游标列（M3 移动 SDK 配套 §10 #3——服务端未读数/
--- 已读游标增强，与 §10 #1 消息 ID 单调游标同源）。游标只前进不后退，
--- 未读数 = agent/system 消息中 ID 大于该游标的条数（与 SDK D7 客户端
--- 推导口径一致）。与 models.Session.VisitorReadMessageID 对齐；sqlite
--- 路径走 AutoMigrate 不经过本文件。
+-- 000013: session visitor read-cursor column (M3 mobile SDK companion §10 #3 -- server-side unread
+-- count/read-cursor enhancement, same origin as the §10 #1 monotonic message ID cursor). The cursor
+-- only moves forward; unread count = agent/system messages with ID above the cursor (same derivation
+-- as the SDK D7 client). Aligned with models.Session.VisitorReadMessageID; the sqlite path
+-- uses AutoMigrate and does not go through this file.
 
 ALTER TABLE "sessions" ADD COLUMN "visitor_read_message_id" bigint DEFAULT 0;

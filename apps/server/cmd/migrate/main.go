@@ -34,10 +34,10 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// versioned 迁移分支的测试 seam：默认指向 appbootstrap 的生产实现，生产行为
-// 不变。该分支仅在 driver=postgres 时进入（sqlite 走 AutoMigrate），子进程
-// 测试通过 SERVIFY_MIGRATE_FAULT 环境变量（见 migrate_seams_test.go）注入以
-// 覆盖分支与 fatal。
+// Test seam for the versioned migration branch: defaults to appbootstrap's production
+// implementation, production behavior unchanged. Entered only when driver=postgres (sqlite
+// uses AutoMigrate); subprocess tests inject via the SERVIFY_MIGRATE_FAULT env var (see
+// migrate_seams_test.go) to cover the branch and its fatal.
 var (
 	usesVersionedMigrations = appbootstrap.UsesVersionedMigrations
 	runVersionedMigrations  = appbootstrap.RunMigrations
@@ -49,7 +49,7 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
-	// CLI flags / env 覆盖
+	// CLI flags / env overrides
 	var (
 		flagConfig  string
 		dbDriver    string
@@ -84,7 +84,7 @@ func main() {
 	flag.BoolVar(&autoMigrate, "auto-migrate", false, "use legacy GORM AutoMigrate instead of versioned SQL migrations (also implied for sqlite)")
 	flag.Parse()
 
-	// 如果指定了 --config，则重新加载配置文件
+	// Reload the config file if --config is specified
 	if flagConfig != "" {
 		cfg, err = appbootstrap.LoadConfig(flagConfig)
 		if err != nil {
@@ -92,13 +92,13 @@ func main() {
 		}
 	}
 
-	// 解析端口
+	// Parse the port
 	if p, err := strconv.Atoi(dbPortStr); err == nil {
-		// 同步到 cfg（方便后续日志打印），非必须
+		// Mirror into cfg for later logging; not strictly required
 		cfg.Database.Port = p
 	}
 
-	// 组装 DSN（优先级：--dsn > 单项 DB flags/env > 配置文件）
+	// Build the DSN (precedence: --dsn > individual DB flags/env > config file)
 	dsn := flagDSN
 	if dsn == "" && dbDriver != "sqlite" {
 		host := firstNonEmpty(dbHost, cfg.Database.Host)
@@ -114,7 +114,7 @@ func main() {
 		dsn = fmt.Sprintf("host=%s user=%s password=%s dbname=%s port=%s sslmode=%s TimeZone=%s", host, user, pass, name, port, ssl, tz)
 	}
 
-	// 连接数据库
+	// Connect to the database
 	db, err := appbootstrap.OpenDatabase(cfg, appbootstrap.DatabaseOptions{
 		Driver:   dbDriver,
 		DSN:      dsn,
@@ -140,8 +140,8 @@ func main() {
 		}
 		log.Println("Database migration completed successfully!")
 
-		// V1.0 收敛 B2-4：default scope 回填（postgres 走 versioned SQL
-		// 迁移 000017_scope_backfill，AutoMigrate 分支在此补齐同语义）。
+		// V1.0 convergence B2-4: default scope backfill (postgres uses versioned SQL migration
+		// 000017_scope_backfill; the AutoMigrate branch supplies the same semantics here).
 		if counts, err := appbootstrap.BackfillDefaultScope(db); err != nil {
 			log.Fatalf("Failed to backfill default scope: %v", err)
 		} else {
@@ -152,8 +152,8 @@ func main() {
 			log.Printf("Scope backfill touched %d rows", touched)
 		}
 
-		// 聊天平台接入：Telegram EventID 旧格式回填（postgres 走 versioned
-		// SQL 迁移 000031，AutoMigrate 分支在此补齐同语义）。
+		// Chat platform integration: backfill the legacy Telegram EventID format (postgres uses
+		// versioned SQL migration 000031; the AutoMigrate branch supplies the same semantics here).
 		if touched, err := appbootstrap.BackfillTelegramEventIDs(db); err != nil {
 			log.Fatalf("Failed to backfill telegram event ids: %v", err)
 		} else {
@@ -167,7 +167,7 @@ func main() {
 		log.Println("Additional indexes created successfully!")
 	}
 
-	// 插入默认数据
+	// Insert default data
 	if withSeed {
 		log.Println("Seeding default data...")
 		seedDefaultData(db)
@@ -178,13 +178,13 @@ func main() {
 }
 
 func seedDefaultData(db *gorm.DB) {
-	// 创建默认管理员用户
+	// Create the default admin user
 	var adminUser models.User
 	if err := db.Where("username = ?", "admin").First(&adminUser).Error; err != nil {
 		adminUser = models.User{
 			Username: "admin",
 			Email:    "admin@servify.com",
-			Name:     "系统管理员",
+			Name:     "System Administrator",
 			Role:     "admin",
 			Status:   "active",
 		}
@@ -192,49 +192,49 @@ func seedDefaultData(db *gorm.DB) {
 		log.Println("Created default admin user")
 	}
 
-	// 创建测试客户
+	// Create the test customer
 	var testCustomer models.User
 	if err := db.Where("username = ?", "test_customer").First(&testCustomer).Error; err != nil {
 		testCustomer = models.User{
 			Username: "test_customer",
 			Email:    "customer@test.com",
-			Name:     "测试客户",
+			Name:     "Test Customer",
 			Role:     "customer",
 			Status:   "active",
 		}
 		db.Create(&testCustomer)
 
-		// 创建客户扩展信息
+		// Create the customer profile
 		customer := models.Customer{
 			UserID:   testCustomer.ID,
-			Company:  "测试公司",
+			Company:  "Test Company",
 			Industry: "technology",
 			Source:   "web",
 			Priority: "normal",
-			Tags:     "测试,新客户",
-			Notes:    "这是一个测试客户账户",
+			Tags:     "test,new customer",
+			Notes:    "This is a test customer account.",
 		}
 		db.Create(&customer)
 		log.Println("Created test customer")
 	}
 
-	// 创建测试客服
+	// Create the test agent
 	var testAgent models.User
 	if err := db.Where("username = ?", "test_agent").First(&testAgent).Error; err != nil {
 		testAgent = models.User{
 			Username: "test_agent",
 			Email:    "agent@test.com",
-			Name:     "测试客服",
+			Name:     "Test Agent",
 			Role:     "agent",
 			Status:   "active",
 		}
 		db.Create(&testAgent)
 
-		// 创建客服扩展信息
+		// Create the agent profile
 		agent := models.Agent{
 			UserID:          testAgent.ID,
-			Department:      "客户服务部",
-			Skills:          "技术支持,产品咨询,投诉处理",
+			Department:      "Customer Service",
+			Skills:          "technical support,product inquiry,complaint handling",
 			Status:          "offline",
 			MaxConcurrent:   5,
 			CurrentLoad:     0,
@@ -245,12 +245,12 @@ func seedDefaultData(db *gorm.DB) {
 		log.Println("Created test agent")
 	}
 
-	// 创建示例知识库文档
+	// Create a sample knowledge-base document
 	var existingDoc knowledgedomain.KnowledgeDoc
-	if err := db.Where("title = ?", "欢迎使用 Servify").First(&existingDoc).Error; err != nil {
+	if err := db.Where("title = ?", "Welcome to Servify").First(&existingDoc).Error; err != nil {
 		doc := knowledgedomain.KnowledgeDoc{
-			Title:    "欢迎使用 Servify",
-			Content:  "Servify 是一个智能客服系统，集成了 AI 对话和人工客服功能。系统支持自动回复、工单管理、客户管理等功能。",
+			Title:    "Welcome to Servify",
+			Content:  "Servify is an intelligent customer-service system combining AI chat and human agents; it supports auto-replies, ticket management, customer management and more.",
 			Category: "getting-started",
 			Tags:     "welcome,guide,introduction",
 		}
@@ -258,7 +258,7 @@ func seedDefaultData(db *gorm.DB) {
 		log.Println("Created sample knowledge document")
 	}
 
-	// 创建示例统计数据
+	// Create sample statistics
 	var todayStats models.DailyStats
 	today := time.Now().Truncate(24 * time.Hour)
 	if err := db.Where("date = ?", today).First(&todayStats).Error; err != nil {

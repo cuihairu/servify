@@ -189,7 +189,7 @@ func run(dsn string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = sqlAdmin.Close() }() // 清理路径 best-effort
+	defer func() { _ = sqlAdmin.Close() }() // cleanup is best effort
 
 	// Model table set bounds the comparison: the migrated side legitimately
 	// carries extra tables (WeKnora compatibility, schema_migrations) and the
@@ -243,7 +243,7 @@ func run(dsn string, out io.Writer) error {
 		b, ok := automigCols[key]
 		if !ok {
 			diffs++
-			_, _ = fmt.Fprintf(out, "MISSING-IN-AUTOMIGRATE %s.%s migrated: %s\n", key.table, key.column, a.describe()) // 报告输出，真实失败由 run() 的返回错误兜底
+			_, _ = fmt.Fprintf(out, "MISSING-IN-AUTOMIGRATE %s.%s migrated: %s\n", key.table, key.column, a.describe()) // report output; real failure is surfaced by run() returned error
 			continue
 		}
 		if a.differ(b) {
@@ -252,16 +252,16 @@ func run(dsn string, out io.Writer) error {
 				continue
 			}
 			diffs++
-			_, _ = fmt.Fprintf(out, "DRIFT %s.%s\n  migrated:    %s\n  automigrate: %s\n", key.table, key.column, a.describe(), b.describe()) // 报告输出，真实失败由 run() 的返回错误兜底
+			_, _ = fmt.Fprintf(out, "DRIFT %s.%s\n  migrated:    %s\n  automigrate: %s\n", key.table, key.column, a.describe(), b.describe()) // report output; real failure is surfaced by run() returned error
 		}
 	}
 	for key, b := range automigCols {
 		if _, ok := migratedCols[key]; !ok {
 			diffs++
-			_, _ = fmt.Fprintf(out, "MISSING-IN-MIGRATED %s.%s automigrate: %s\n", key.table, key.column, b.describe()) // 报告输出，真实失败由 run() 的返回错误兜底
+			_, _ = fmt.Fprintf(out, "MISSING-IN-MIGRATED %s.%s automigrate: %s\n", key.table, key.column, b.describe()) // report output; real failure is surfaced by run() returned error
 		}
 	}
-	_, _ = fmt.Fprintf(out, "compared %d columns across %d model tables: %d diffs (%d allowlisted)\n", len(migratedCols), len(modelTables), diffs, skipped) // 报告输出，真实失败由 run() 的返回错误兜底
+	_, _ = fmt.Fprintf(out, "compared %d columns across %d model tables: %d diffs (%d allowlisted)\n", len(migratedCols), len(modelTables), diffs, skipped) // report output; real failure is surfaced by run() returned error
 	if diffs > 0 {
 		return fmt.Errorf("schema parity drift detected: %d diffs", diffs)
 	}
@@ -294,7 +294,7 @@ func readColumns(db *gorm.DB, modelTables map[string]bool) (map[columnKey]column
 	if err != nil {
 		return nil, fmt.Errorf("read information_schema.columns: %w", err)
 	}
-	defer func() { _ = rows.Close() }() // 清理路径 best-effort
+	defer func() { _ = rows.Close() }() // cleanup is best effort
 	cols := map[columnKey]columnShape{}
 	for rows.Next() {
 		var t, c string

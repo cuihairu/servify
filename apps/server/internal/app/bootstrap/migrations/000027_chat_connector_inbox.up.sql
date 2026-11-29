@@ -1,9 +1,9 @@
--- 000027: 聊天平台接入契约 Phase 1 收件箱（docs/chat-platform-integration-
--- contract.md）。外部事件键按 (tenant_id, workspace_id, idempotency_key)
--- 幂等去重，unknown 事件 quarantined 留 triage，来源引用（会话/发送者/消息
--- 平台 id）与原始负载引用随行留存。与
--- platform/channel.ChatConnectorInbox 逐列对齐；sqlite 路径走 AutoMigrate
--- 不经过本文件。
+-- 000027: chat platform integration contract Phase 1 inbox (docs/chat-platform-integration-
+-- contract.md). External event keys dedupe idempotently on (tenant_id, workspace_id, idempotency_key);
+-- unknown events are quarantined for triage, and source references (conversation/sender/message
+-- platform id) plus the raw payload reference stay with the row. Column-for-column aligned with
+-- platform/channel.ChatConnectorInbox; the sqlite path uses AutoMigrate and does not go through
+-- this file.
 CREATE TABLE IF NOT EXISTS "chat_connector_inboxes" (
   "id" bigserial PRIMARY KEY,
   "tenant_id" text NOT NULL,

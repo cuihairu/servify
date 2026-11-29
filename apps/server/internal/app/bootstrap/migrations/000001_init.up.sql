@@ -199,9 +199,9 @@ ON knowledge_docs
 USING ivfflat (embedding vector_cosine_ops)
 WITH (lists = 100);
 
-COMMENT ON COLUMN knowledge_docs.embedding IS '文档的向量表示，用于语义搜索';
-COMMENT ON COLUMN knowledge_docs.chunk_index IS '文档分块索引，同一文档的不同分块有相同 doc_chunk_id';
-COMMENT ON COLUMN knowledge_docs.doc_chunk_id IS '文档块 ID，用于标识属于同一文档的不同分块';
+COMMENT ON COLUMN knowledge_docs.embedding IS 'Vector representation of the document, used for semantic search';
+COMMENT ON COLUMN knowledge_docs.chunk_index IS 'Document chunk index; chunks of the same document share doc_chunk_id';
+COMMENT ON COLUMN knowledge_docs.doc_chunk_id IS 'Document chunk ID identifying chunks of the same document';
 
 -- ---------------------------------------------------------------------------
 -- WeKnora compatibility tables (formerly scripts/init-db.sql)

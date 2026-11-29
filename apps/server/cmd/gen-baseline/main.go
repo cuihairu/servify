@@ -76,9 +76,9 @@ func isDDL(stmt string) bool {
 	return false
 }
 
-// 测试 seam：run() 经由这三个包级变量访问 postgres 专属的连接、空库探测
-// 与扩展创建步骤，默认分别指向下方 *Postgres 实现，生产行为不变。测试注入
-// sqlite 实现后即可在无 postgres 的环境下驱动 run() 的全流程。
+// Test seam: run() reaches the postgres-specific connection, empty-database probe
+// and extension creation via these three package vars, defaulting to the *Postgres
+// implementations below (production unchanged); injecting sqlite lets tests drive run() end-to-end without postgres.
 var (
 	openBaselineDB    = openPostgresBaseline
 	probePublicTables = probePostgresPublicTables
@@ -97,8 +97,8 @@ func probePostgresPublicTables(db *gorm.DB) (int, error) {
 	return existing, err
 }
 
-// baselineExtensions 是 baseline 依赖的 postgres 扩展列表；数据 seam，测试
-// 置空以走 createPostgresExtensions 的无扩展成功路径，生产默认不变。
+// baselineExtensions lists the postgres extensions baseline depends on; a data seam
+// tests clear to exercise the no-extension success path (production default unchanged).
 var baselineExtensions = []string{"vector", "hstore"}
 
 // createPostgresExtensions creates the extensions the baseline depends on;
@@ -121,8 +121,8 @@ func main() {
 	}
 }
 
-// run 执行 baseline 生成的完整流程。错误沿返回值上抛，由 main 以 log.Fatal
-// 终止；错误文案与拆分前 log.Fatalf 的输出逐字一致，退出码同为 1。
+// run executes the full baseline generation flow; errors propagate via the return value
+// and main terminates with log.Fatal (error text matches the pre-split log.Fatalf verbatim, exit code 1).
 func run(dsn, out string, stdout io.Writer) error {
 	if strings.TrimSpace(dsn) == "" {
 		return errors.New("-dsn or GEN_BASELINE_DSN is required")
@@ -194,7 +194,7 @@ func run(dsn, out string, stdout io.Writer) error {
 	return nil
 }
 
-// summarizeSkipped 打印去重后的非 DDL 语句，超长语句截断到 120 字节加省略号。
+// summarizeSkipped prints deduplicated non-DDL statements, truncating overlong ones to 120 bytes plus an ellipsis.
 func summarizeSkipped(skipped []string) {
 	seen := map[string]bool{}
 	for _, s := range skipped {

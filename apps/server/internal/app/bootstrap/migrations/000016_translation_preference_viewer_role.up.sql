@@ -1,11 +1,11 @@
--- 000016: 翻译偏好加 viewer 角色维度（docs/realtime-translation-design.md
--- Phase 1 刀三）。同一会话两个读向各自一条偏好：agent 角色 = 坐席读译文的
--- 目标语言（访客 → 坐席方向，刀一/刀二语义），visitor 角色 = 访客读译文的
--- 目标语言（坐席 → 访客方向，刀三新增）。存量行全部归属 agent 角色；
--- 唯一约束从 conversation_session_id 单列改为 (conversation_session_id,
--- viewer_role) 组合。与 models.TranslationLanguagePreference 逐列对齐；
--- sqlite 路径走 AutoMigrate 不经过本文件（存量 dev 库如带 000015 的旧单列
--- 唯一索引，需手动删除后由 AutoMigrate 重建组合索引）。
+-- 000016: add the viewer role dimension to translation preferences (docs/realtime-translation-
+-- design.md Phase 1 slice 3). One preference per read direction per conversation: the agent role is
+-- the target language for the agent reading translations (visitor -> agent; slices 1/2 semantics), and
+-- the visitor role is the target language for the visitor reading translations (agent -> visitor, new
+-- in slice 3). Existing rows all belong to the agent role; the unique constraint changes from the
+-- single conversation_session_id column to the composite (conversation_session_id, viewer_role).
+-- Column-for-column aligned with models.TranslationLanguagePreference; the sqlite path uses
+-- AutoMigrate and skips this file (dev databases carrying the legacy single-column unique index from 000015 must drop it and let AutoMigrate rebuild the composite).
 
 ALTER TABLE "translation_language_preferences" ADD COLUMN IF NOT EXISTS "viewer_role" text NOT NULL DEFAULT 'agent';
 

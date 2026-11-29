@@ -61,7 +61,7 @@ func TestSeedDefaultData(t *testing.T) {
 	assert.Equal(t, "technology", customer.Industry)
 
 	var agent models.Agent
-	require.NoError(t, db.Where("department = ?", "客户服务部").First(&agent).Error)
+	require.NoError(t, db.Where("department = ?", "Customer Service").First(&agent).Error)
 	assert.EqualValues(t, 5, agent.MaxConcurrent)
 
 	var docs int64

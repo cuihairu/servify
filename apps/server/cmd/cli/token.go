@@ -92,8 +92,8 @@ func init() {
 }
 
 // createHS256JWT builds a compact JWT using HS256 with the given payload.
-// 无错误返回：函数内唯一的错误来源 json.Marshal 的错误在函数内即被丢弃，
-// 返回值恒为拼接结果，调用方不存在可触达的错误分支。
+// No error return: the only error source here is json.Marshal, whose error is
+// discarded in-function; the return is always the concatenation, so callers have no reachable error branch.
 func createHS256JWT(payload map[string]interface{}, secret string) string {
 	header := map[string]string{
 		"alg": "HS256",

@@ -1,13 +1,13 @@
-// dbrecovery 是 P2-3"数据恢复、备份与迁移演练"的运维入口，覆盖 sqlite
-// 单机形态的两类资产：
+// dbrecovery is the ops entry point for P2-3 "data recovery, backup and migration drills",
+// covering the two sqlite single-node asset kinds:
 //
-//	db-backup     数据库全量逻辑备份（JSONL + manifest，含自增位置）
-//	db-restore    从备份恢复数据库（逐文件校验 sha256 后回写）
-//	files-backup  上传资产目录打 tar.gz 归档（逐文件 sha256 清单）
-//	files-restore 从归档恢复上传资产（字节级校验）
+//	db-backup      full logical database backup (JSONL + manifest with autoincrement positions)
+//	db-restore     restore a database from backup (verify sha256 per file, then write back)
+//	files-backup   archive the uploaded-assets directory as tar.gz (per-file sha256 manifest)
+//	files-restore  restore uploaded assets from an archive (byte-level verification)
 //
-// PostgreSQL 生产形态不经过本工具：一致性备份走 pg_dump/pg_restore
-// SOP（docs/backup-and-recovery.md）；迁移回滚同样以恢复备份为唯一口径。
+// PostgreSQL production deployments do not use this tool: consistent backups follow the pg_dump/pg_restore
+// SOP (docs/backup-and-recovery.md); migration rollback likewise only means restoring a backup.
 package main
 
 import (
@@ -27,7 +27,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// getenvDefault 返回环境变量值，为空时回退默认值。
+// getenvDefault returns the env var value, falling back to the default when empty.
 func getenvDefault(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -42,7 +42,7 @@ const usage = `commands:
   files-restore -archive FILE -manifest FILE -dest DIR
 common flags:   -config FILE -db-driver (sqlite|postgres) -dsn DSN`
 
-// options 是一次调用的全部参数；按 command 取用对应子集。
+// options holds all parameters of one invocation; each command uses its relevant subset.
 type options struct {
 	command    string
 	configFile string
@@ -56,8 +56,8 @@ type options struct {
 	dest       string
 }
 
-// parseArgs 解析 "command + flags" 形态的参数；用法问题返回 error，
-// 由 main 统一 fatal，保持错误出口单一。
+// parseArgs parses "command + flags" arguments; usage problems return an error,
+// which main fatals uniformly, keeping a single error exit.
 func parseArgs(args []string) (*options, error) {
 	if len(args) == 0 {
 		return nil, fmt.Errorf("missing command\n%s", usage)
@@ -91,8 +91,8 @@ func main() {
 	log.Printf("dbrecovery %s completed", opts.command)
 }
 
-// run 分发子命令；数据库子命令在建立连接前拒绝 pg 方言，避免把
-// sqlite 逻辑备份误用在生产形态上。
+// run dispatches subcommands; database subcommands reject the pg dialect before
+// connecting, so sqlite logical backups cannot be misapplied to production.
 func (o *options) run() error {
 	switch o.command {
 	case "db-backup":
@@ -139,7 +139,7 @@ func (o *options) runDB(action func(*gorm.DB) error) error {
 	if err != nil {
 		return fmt.Errorf("connect database: %w", err)
 	}
-	// 连接归还尽力而为：动作本身失败才是命令的失败口径。
+	// Connection return is best effort: failure of the action itself defines the command's failure.
 	defer func() {
 		if sqlDB, dbErr := db.DB(); dbErr == nil {
 			_ = sqlDB.Close()
@@ -182,8 +182,8 @@ func (o *options) runFilesRestore() error {
 	return nil
 }
 
-// jsonMarshalIndent 是清单序列化的测试 seam：FilesManifest 全由
-// JSON 安全类型构成，编码错误在真实数据上不可达，仅测试注入。
+// jsonMarshalIndent is the test seam for manifest serialization: FilesManifest consists
+// entirely of JSON-safe types, so encoding errors are unreachable on real data (test injection only).
 var jsonMarshalIndent = json.MarshalIndent
 
 func writeFilesManifest(path string, manifest recovery.FilesManifest) error {

@@ -1,6 +1,6 @@
--- 2026-10-13: 会话消息 metadata 列（历史译文持久化：跨页缓存按语言键
--- 存储，docs/realtime-translation-design.md §1.5「存储列与跨页缓存留后续刀」
--- 的收口）。JSON 文本列；保留键 translations（值为按语言译文的 JSON 串）
--- 编解码口径见 conversation application 的 Decode/MergeMessageTranslations。
--- 与 models.Message.Metadata 逐列对齐；sqlite 路径走 AutoMigrate 不经过本文件。
+-- 2026-10-13: conversation message metadata column (translation history persistence: cross-page cache
+-- keyed by language; closes docs/realtime-translation-design.md §1.5 "storage column and cross-page cache
+-- deferred to a later slice"). JSON text column; keeps the translations key (value is a JSON string of
+-- per-language translations); encode/decode semantics live in the conversation application's
+-- Decode/MergeMessageTranslations. Column-for-column aligned with models.Message.Metadata; sqlite uses AutoMigrate and skips this file.
 ALTER TABLE "messages" ADD COLUMN IF NOT EXISTS "metadata" text;

@@ -325,7 +325,7 @@ func buildCaseResult(tc EvalCase, hits []knowledgeprovider.KnowledgeHit, latency
 	if tc.ExpectTop1 != "" {
 		res.Top1Correct = top1 == tc.ExpectTop1
 	} else {
-		res.Top1Correct = true // 无引用预期：不评引用正确率
+		res.Top1Correct = true // no citation expectation: citation correctness is not graded
 	}
 	return res
 }
@@ -366,7 +366,7 @@ func recordCase(report *Report, tc EvalCase, res *CaseResult, counters *evalCoun
 		}
 		return
 	}
-	// 拒答误判面：可答空回 = 误拒；无答案却命中 = 会乱答（误答）。
+	// Refusal misjudgment: answerable-but-empty reply = false refusal; no-answer-but-hit = hallucination.
 	counters.judgeable++
 	if tc.ExpectZeroHit {
 		if !res.ZeroHit {

@@ -1,5 +1,5 @@
--- 000002: 出站 Webhook 订阅端点与投递日志（P1 开放平台）
--- 与 models.WebhookEndpoint / models.WebhookDelivery 逐列对齐。
+-- 000002: outbound webhook subscription endpoints and delivery log (P1 open platform)
+-- Column-for-column aligned with models.WebhookEndpoint / models.WebhookDelivery.
 
 CREATE TABLE IF NOT EXISTS "webhook_endpoints" ("id" bigserial,"created_at" timestamptz,"updated_at" timestamptz,"deleted_at" timestamptz,"tenant_id" text,"workspace_id" text,"name" text NOT NULL,"url" text NOT NULL,"secret" text NOT NULL,"events" text,"description" text,"active" boolean DEFAULT true,PRIMARY KEY ("id"));
 CREATE INDEX IF NOT EXISTS "idx_webhook_endpoints_deleted_at" ON "webhook_endpoints" ("deleted_at");

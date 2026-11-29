@@ -26,7 +26,7 @@ func MigrationModels() []interface{} {
 		&models.Session{},
 		&models.Message{},
 		&models.TransferRecord{},
-		&models.RoutingAssignment{}, // V1.0 收敛 B2-1：路由分配评分审计（表名 routing_assignments）
+		&models.RoutingAssignment{}, // V1.0 convergence B2-1: routing assignment scoring audit (table routing_assignments)
 		&models.WaitingRecord{},
 		&models.Ticket{},
 		&models.TicketComment{},
@@ -38,9 +38,9 @@ func MigrationModels() []interface{} {
 		&knowledgedomain.KnowledgeBase{},
 		&knowledgedomain.KnowledgeChunk{},
 		&knowledgedomain.KnowledgeIndexJob{},
-		&knowledgedomain.KnowledgeSource{}, // V1.0 收敛 B3-1a：知识来源登记（表名 knowledge_sources）
-		&aidomain.AIAnswer{},               // V1.0 收敛 B3-1b：AI 首答持久化（表名 ai_answers）
-		&aidomain.AnswerFeedback{},         // V1.0 收敛 B3-1b：AI 答案反馈（表名 answer_feedbacks，000019 纠偏）
+		&knowledgedomain.KnowledgeSource{}, // V1.0 convergence B3-1a: knowledge source registry (table knowledge_sources)
+		&aidomain.AIAnswer{},               // V1.0 convergence B3-1b: AI first-answer persistence (table ai_answers)
+		&aidomain.AnswerFeedback{},         // V1.0 convergence B3-1b: AI answer feedback (table answer_feedbacks, corrected in 000019)
 		&models.WebRTCConnection{},
 		&models.DailyStats{},
 		&models.SLAConfig{},
@@ -72,14 +72,14 @@ func MigrationModels() []interface{} {
 		&models.PushToken{},
 		&translationdomain.TranslationLanguagePreference{},
 		&models.TicketOutbox{},
-		// 首个管理员引导原子占位（000035）：固定 id=1 单行，注册 admin 引导串行化锚点
+		// Atomic placeholder for first-admin bootstrap (000035): one fixed id=1 row, the anchor serializing admin bootstrap
 		&models.AuthBootstrapClaim{},
-		// V1.0 收敛 B1：会话服务过程事件流水（Service Timeline）
+		// V1.0 convergence B1: session service-process event log (Service Timeline)
 		&models.ConversationEvent{},
-		&channel.ChatConnectorInbox{},        // 聊天平台接入契约 Phase 1 收件箱（表名 chat_connector_inboxes，000027）
-		&channel.ChatConnectorCapability{},   // 聊天平台接入契约 Phase 1 能力快照（表名 chat_connector_capabilities，000028）
-		&channel.ChatConnectorCursor{},       // 聊天平台接入契约 Phase 1 游标/ACK 状态（表名 chat_connector_cursors，000028）
-		&channel.ChatConnectorInstallation{}, // 聊天平台接入契约 安装映射存储（表名 chat_connector_installations，000029）
+		&channel.ChatConnectorInbox{},        // chat platform integration Phase 1 inbox (table chat_connector_inboxes, 000027)
+		&channel.ChatConnectorCapability{},   // chat platform integration Phase 1 capability snapshot (table chat_connector_capabilities, 000028)
+		&channel.ChatConnectorCursor{},       // chat platform integration Phase 1 cursor/ACK state (table chat_connector_cursors, 000028)
+		&channel.ChatConnectorInstallation{}, // chat platform integration installation mapping store (table chat_connector_installations, 000029)
 	}
 }
 

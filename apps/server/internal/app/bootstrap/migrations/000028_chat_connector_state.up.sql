@@ -1,10 +1,10 @@
--- 000028: 聊天平台接入契约 Phase 1 能力快照与游标/ACK 状态
--- （docs/chat-platform-integration-contract.md）。能力快照按 (tenant,
--- workspace, platform, installation, conversation) 逐群留存最近一次平台授权
--- 观察（fail-closed：无快照或 unknown 权限一律禁摄入）；游标表按 (tenant,
--- workspace, platform, installation) 保存轮询/流式拉取位置，空游标=清空重来。
--- 与 platform/channel 的 ChatConnectorCapability / ChatConnectorCursor 逐列
--- 对齐；sqlite 路径走 AutoMigrate 不经过本文件。
+-- 000028: chat platform integration contract Phase 1 capability snapshot and cursor/ACK state
+-- (docs/chat-platform-integration-contract.md). Capability snapshots retain the latest platform
+-- authorization observation per (tenant, workspace, platform, installation, conversation)
+-- (fail-closed: no snapshot or unknown permission blocks ingestion); the cursor table stores
+-- polling/streaming fetch positions per (tenant, workspace, platform, installation); empty cursor
+-- means start over. Column-for-column aligned with ChatConnectorCapability / ChatConnectorCursor in
+-- platform/channel; the sqlite path uses AutoMigrate and does not go through this file.
 CREATE TABLE IF NOT EXISTS "chat_connector_capabilities" (
   "id" bigserial PRIMARY KEY,
   "tenant_id" text NOT NULL,

@@ -1,6 +1,6 @@
--- 000008: 用户 TOTP 两步验证（users 三列 + 恢复码独立表）
--- 与 models.User 新列 / models.UserRecoveryCode 逐列对齐；
--- totp_secret 只存 base32 密钥本身，恢复码只存 sha256 原文哈希（一次性原子核销）。
+-- 000008: user TOTP two-factor auth (three users columns + separate recovery-code table)
+-- Column-for-column aligned with the new models.User columns / models.UserRecoveryCode;
+-- totp_secret stores only the base32 key, recovery codes only sha256 hashes of the plaintext (single-use, consumed atomically).
 
 ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "totp_secret" text DEFAULT '';
 ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "totp_enabled" boolean DEFAULT false;

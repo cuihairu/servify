@@ -31,8 +31,8 @@ func BuildEventBus(cfg *config.Config, logger *logrus.Logger, redisClient *redis
 
 	switch provider {
 	case eventBusProviderInMemory:
-		// P3-3：与 config.InsecureDefaults 的启动校验同口径的装配层兜底——
-		// 绕过 LoadConfig 的调用方（GetDefaultConfig 直用）也拦在装配期。
+		// P3-3: assembly-layer fallback aligned with config.InsecureDefaults startup validation --
+		// callers bypassing LoadConfig (using GetDefaultConfig directly) are also blocked at assembly time.
 		if strings.EqualFold(strings.TrimSpace(cfg.Server.Environment), "production") {
 			return nil, fmt.Errorf("event bus provider %q is not allowed in production; configure event_bus.provider = 'redis' for durable events", cfg.EventBus.Provider)
 		}

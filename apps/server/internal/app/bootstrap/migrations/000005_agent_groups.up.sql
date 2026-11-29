@@ -1,6 +1,6 @@
--- 000005: 坐席组（P2 坐席组层级 + 亲和路由）
--- 与 models.AgentGroup / models.AgentGroupMember 逐列对齐；
--- waiting_records 追加 target_group_id / claimed_at（C5 队列认领租约用）。
+-- 000005: agent groups (P2 agent group hierarchy + affinity routing)
+-- Column-for-column aligned with models.AgentGroup / models.AgentGroupMember;
+-- waiting_records gains target_group_id / claimed_at (C5 queue claim lease).
 
 CREATE TABLE IF NOT EXISTS "agent_groups" ("id" bigserial,"created_at" timestamptz,"updated_at" timestamptz,"deleted_at" timestamptz,"tenant_id" text,"workspace_id" text,"name" text NOT NULL,"description" text,"priority" integer,"overflow_policy" text DEFAULT 'global',"enabled" boolean DEFAULT true,"parent_id" bigint,PRIMARY KEY ("id"));
 CREATE UNIQUE INDEX IF NOT EXISTS "uniq_agent_groups_name" ON "agent_groups" ("tenant_id","workspace_id","name");
