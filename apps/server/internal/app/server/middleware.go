@@ -14,7 +14,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
 
-// bodyLimitBytes 归一化全局 body 上限：<=0 视为未配置（中间件 no-op）。
+// bodyLimitBytes normalizes the global body limit: <=0 means unconfigured (middleware no-op).
 func bodyLimitBytes(cfg *config.Config) int64 {
 	if cfg == nil {
 		return 0
@@ -29,11 +29,11 @@ func registerBaseMiddleware(r *gin.Engine, cfg *config.Config, httpMetrics *svcm
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r.Use(telemetry.RequestIDMiddleware())
-	// 访问日志走 logrus 标准出口并携带 O1 透传字段（request_id/tenant_id/
-	// trace_id），替代 gin.Logger 的独立文本流（O1 透传规则落地）。
+	// Access logs go through the standard logrus outlet carrying O1 passthrough fields (request_id/tenant_id/
+	// trace_id), replacing gin.Logger's separate text stream (O1 passthrough rule implemented).
 	r.Use(telemetry.AccessLogger())
 	r.Use(gin.Recovery())
-	// 安全响应头在限流/body 上限之前挂载：429/413 等中止响应也带安全头。
+	// Security response headers are mounted before rate limiting/body limit: aborted responses like 429/413 also carry security headers.
 	r.Use(middleware.SecurityHeadersMiddleware(cfg))
 	r.Use(corsMiddlewareWithConfig(cfg))
 	r.Use(middleware.MaxBodyBytesMiddleware(bodyLimitBytes(cfg)))
@@ -43,19 +43,19 @@ func registerBaseMiddleware(r *gin.Engine, cfg *config.Config, httpMetrics *svcm
 	}
 	if httpMetrics != nil {
 		r.Use(httpMetrics.Middleware())
-		// errors_total 统一出口：与 HTTPMetrics 同一挂载条件（监控启用），
-		// 覆盖全部路由的 5xx 错误分类打点。
+		// errors_total unified outlet: same mount condition as HTTPMetrics (monitoring enabled),
+		// covering 5xx error classification metrics for all routes.
 		r.Use(svcerrors.StatusMiddleware())
 	}
 }
 
-// corsMiddlewareWithConfig 装配 CORS。
-//   - 未启用或白名单为空：无条件放行 `*`（开发默认，保持既有行为）。
-//   - 单一 origin：无条件回显该 origin——单站点部署语义即"只有它用"，
-//     且预检（OPTIONS 无 Origin 头）也必须拿到 ACAO。
-//   - 多 origin（P2-5 第一刀修复）：此前 strings.Join 输出多值 ACAO 头
-//     属非法 HTTP（浏览器一律拒绝），改为按请求 Origin 白名单回显；
-//     未命中不带 ACAO（由浏览器侧拦截），并加 Vary: Origin 防中间层缓存串答。
+// corsMiddlewareWithConfig assembles CORS.
+//   - Not enabled or empty allowlist: unconditionally allow `*` (dev default, existing behavior kept).
+//   - Single origin: unconditionally echo that origin — single-site deployment semantics means "only it uses it",
+//     and preflight (OPTIONS without an Origin header) must also get ACAO.
+//   - Multiple origins (P2-5 first-slice fix): previously strings.Join produced a multi-value ACAO header,
+//     which is illegal HTTP (browsers reject it outright); now echo by the request's Origin allowlist;
+//     no match means no ACAO (the browser side blocks), plus Vary: Origin to prevent intermediary cache cross-answers.
 func corsMiddlewareWithConfig(cfg *config.Config) gin.HandlerFunc {
 	allowedOrigins := "*"
 	allowedMethods := "GET, POST, PUT, DELETE, OPTIONS"

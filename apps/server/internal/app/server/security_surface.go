@@ -90,9 +90,9 @@ func SecuritySurfaceCatalog(cfg *config.Config) []SecuritySurface {
 			Reason:                     "anonymous realtime connection surface",
 		},
 		{
-			// 语音翻译通道（Phase 2 刀二b-2）：与 /api/v1/ws 同款免认证
-			// 建连面（guest_token.required 开启时同源 token 校验），另受
-			// 装配层 ai.asr 配置门控（未配置不注册路由）。
+			// Voice translation channel (Phase 2 slice two b-2): same unauthenticated
+			// connection surface as /api/v1/ws (same-source token validation when guest_token.required is on), plus
+			// assembly-layer ai.asr config gating (routes not registered when unconfigured).
 			Name:                       "public-realtime-voice",
 			Path:                       "/api/v1/ws/voice",
 			MatchMode:                  securitySurfaceExact,
@@ -134,9 +134,9 @@ func SecuritySurfaceCatalog(cfg *config.Config) []SecuritySurface {
 	return surfaces
 }
 
-// routeSecurityWarnings 是包级 seam（默认 RouteSecurityWarnings）：
-// BuildRouter 内注册的路由全部来自目录内路径，真实警告在启动装配下
-// 不会出现，测试注入以覆盖告警日志分支。
+// routeSecurityWarnings is a package-level seam (default RouteSecurityWarnings):
+// all routes registered in BuildRouter come from in-catalog paths, so real warnings never appear under startup assembly;
+// tests inject to cover the warning log branch.
 var routeSecurityWarnings = RouteSecurityWarnings
 
 func RouteSecurityWarnings(routes gin.RoutesInfo, cfg *config.Config) []string {

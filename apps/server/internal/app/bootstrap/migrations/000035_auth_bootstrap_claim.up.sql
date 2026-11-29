@@ -1,9 +1,9 @@
--- 2026-11-15: 首个管理员引导原子占位（Codex 深审 Critical-1：并发注册可双 admin）。
+-- 2026-11-15: atomic claim for first-admin bootstrap (Codex deep review Critical-1: concurrent registration could yield two admins).
 --
--- auth_bootstrap_claims：固定主键 id=1 的单行占位表。公开注册的 admin 引导在
--- 同一事务内先插占位行，主键冲突 = 引导已被并发请求消费 → 调用方降级
--- customer。占位行只在 admin 用户随事务成功创建后存活；回滚即释放占位。
--- 事后删光用户也不重开注册引导（管理员恢复走种子 DB 更新）。
+-- auth_bootstrap_claims: single-row placeholder table with fixed primary key id=1. The public-registration admin bootstrap
+-- inserts the placeholder row first within the same transaction; a primary key conflict = the bootstrap was already consumed by a concurrent request → the caller
+-- degrades to customer. The placeholder row survives only if the admin user is created successfully within the transaction; rollback releases the claim.
+-- Deleting all users afterwards does not reopen the registration bootstrap (admin recovery goes through seeded DB updates).
 --
--- 与 models.AuthBootstrapClaim 逐列对齐；sqlite 路径走 AutoMigrate 不经过本文件。
+-- Column-aligned with models.AuthBootstrapClaim; the sqlite path uses AutoMigrate and does not go through this file.
 CREATE TABLE IF NOT EXISTS "auth_bootstrap_claims" ("id" bigserial,"claimed_at" timestamptz,PRIMARY KEY ("id"));

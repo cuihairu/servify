@@ -62,9 +62,9 @@ func ObservabilityWarnings(cfg *config.Config, repoRoot string) []string {
 	return warnings
 }
 
-// repoRootFromSource 是包级变量 seam：测试可注入空实现以覆盖调用方的
-// "root could not be resolved" 分支。runtime.Caller(0) 对运行中的函数
-// 恒成功，故不再保留 !ok 分支。
+// repoRootFromSource is a package-level variable seam: tests can inject an empty implementation to cover the caller's
+// "root could not be resolved" branch. runtime.Caller(0) on a running function
+// always succeeds, so the !ok branch is no longer kept.
 var repoRootFromSource = func() string {
 	_, file, _, _ := runtime.Caller(0)
 

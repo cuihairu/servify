@@ -4,19 +4,19 @@ import (
 	"gorm.io/gorm"
 )
 
-// ReconcileConversationTimeline 回填缺失的 conversation.created 时间线投影行
-// （todo 197）：业务写入与事件发布之间没有事务边界——会话落库后、发布前
-// 崩溃，时间线就永久缺「会话创建」行（sessions 表是事实源，该事件无法从
-// 流重放，因为它从未进过流）。启动期以 sessions 表对账：为没有 created 投影
-// 行的会话补一行，event_id 确定性生成（reconcile:conversation-created:<id>），
-// actor/summary 与事件总线投影注册表口径一致（system / 会话创建），
-// occurred_at 拷贝 started_at。幂等谓词是 (conversation_id, event_type)
-// 不存在——旧格式 NULL event_id 的投影行同样视为已覆盖，重复执行零新增。
-// 对账在两条 schema 路径（versioned/automigrate）迁移完成后运行，覆盖
-// postgres 与 sqlite。
+// ReconcileConversationTimeline backfills missing conversation.created timeline projection rows
+// (todo 197): there is no transaction boundary between business writes and event publishing — a crash after the session
+// lands but before publish leaves the timeline permanently missing the "conversation created" row (the sessions table is the source of truth; the event cannot be
+// replayed from the stream because it never entered the stream). At startup, reconcile against the sessions table: for sessions without a created projection
+// row, add one with a deterministic event_id (reconcile:conversation-created:<id>),
+// actor/summary consistent with the event bus projection registry (system / conversation created),
+// occurred_at copied from started_at. The idempotency predicate is (conversation_id, event_type)
+// not existing — legacy NULL event_id projection rows count as covered too; reruns add zero rows.
+// The reconcile runs after migrations on both schema paths (versioned/automigrate), covering
+// postgres and sqlite.
 func ReconcileConversationTimeline(db *gorm.DB) (int64, error) {
-	// 无表即无事可对账：skip 模式的自管库（含尚未建表的全新库）本就没有
-	// 会话与时间线，静默返回 0；表齐但 SQL 失败仍照常上抛。
+	// No table means nothing to reconcile: skip-mode self-managed databases (including brand-new ones without tables) have no
+	// sessions or timeline at all; return 0 silently; if tables exist but SQL fails, still propagate the error.
 	if !db.Migrator().HasTable("conversation_events") || !db.Migrator().HasTable("sessions") {
 		return 0, nil
 	}

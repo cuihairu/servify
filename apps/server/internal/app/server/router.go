@@ -49,24 +49,24 @@ type Dependencies struct {
 	AIService        aidelivery.RuntimeService
 	AIHandlerService aidelivery.HandlerService
 	AICopilot        *aidelivery.AgentCopilotService
-	// AnswerFeedbackHandler AI 首答反馈与检索分析（B3-1b §5.3/§8.3）。
+	// AnswerFeedbackHandler AI first-answer feedback and retrieval analysis (B3-1b §5.3/§8.3).
 	AnswerFeedbackHandler     *aidelivery.AnswerFeedbackHandler
 	TranslationHandlerService translationdelivery.HandlerService
-	// TranslationPreferenceHandlerService 会话翻译语言偏好（Phase 1 刀一）。
+	// TranslationPreferenceHandlerService session translation language preference (Phase 1 slice one).
 	TranslationPreferenceHandlerService translationdelivery.PreferenceHandlerService
-	// RealtimeTranslateService 会话消息自动翻译（Phase 1 刀二，hub 消费，
-	// agent 读向）。
+	// RealtimeTranslateService session message auto translation (Phase 1 slice two, hub consumer,
+	// agent read direction).
 	RealtimeTranslateService translationdelivery.RealtimeTranslateService
-	// RealtimeVisitorTranslateService 坐席消息自动翻译（Phase 1 刀三，坐席
-	// 发送口消费，visitor 读向）。
+	// RealtimeVisitorTranslateService agent message auto translation (Phase 1 slice three, agent
+	// send-path consumer, visitor read direction).
 	RealtimeVisitorTranslateService translationdelivery.RealtimeTranslateService
-	// HistoryTranslateService 历史消息批量标注（Phase 1 收尾，工作台历史
-	// 面消费，agent 读向）。
+	// HistoryTranslateService history message batch annotation (Phase 1 wrap-up, workspace history
+	// surface consumer, agent read direction).
 	HistoryTranslateService translationdelivery.HistoryTranslateService
-	// VoiceTranslationRuntime 语音翻译通道（Phase 2 刀二b-2；ai.asr 未配置
-	// 为 nil = 路由不注册）。
+	// VoiceTranslationRuntime voice translation channel (Phase 2 slice two b-2; unconfigured ai.asr
+	// = nil = routes not registered).
 	VoiceTranslationRuntime translationdelivery.VoiceStreamStarter
-	// VoiceHub 语音通道 hub（与 VoiceTranslationRuntime 同装配期实例）。
+	// VoiceHub voice channel hub (same assembly-time instance as VoiceTranslationRuntime).
 	VoiceHub               *realtimeplatform.VoiceHub
 	RealtimeGateway        realtimeplatform.RealtimeGateway
 	RTCGateway             realtimeplatform.RTCGateway
@@ -76,7 +76,7 @@ type Dependencies struct {
 	VoiceProtocolRegistry  *voiceprotocol.Registry
 	CustomerHandlerService customerdelivery.HandlerService
 	ConversationHandler    conversationdelivery.HandlerService
-	// TranslationStore 历史译文持久化（跨页缓存刀，同 runtime 同名字段）。
+	// TranslationStore history translation persistence (cross-page cache slice, same-named field as runtime).
 	TranslationStore         conversationdelivery.TranslationPersistence
 	AgentHandlerService      agentdelivery.HandlerService
 	AgentGroupService        agentdelivery.AgentGroupService
@@ -105,18 +105,18 @@ type Dependencies struct {
 	OpenConversationReader   conversationdelivery.OpenConversationReader
 	GuestTokenIssuer         conversationdelivery.GuestTokenIssuer
 	VisitorReadService       conversationdelivery.VisitorReadService
-	// ConversationTimeline 会话服务过程时间线只读面（V1.0 收敛 B1-2）。
+	// ConversationTimeline read-only surface of the session service process timeline (V1.0 convergence B1-2).
 	ConversationTimeline *conversationdelivery.TimelineAdapter
 	OIDCProvider         *oidcplatform.Provider
 	HTTPMetrics          *svcmetrics.HTTPMetrics
-	// ChatConnectors 聊天连接器监督器（脱敏观测 + dead-letter/reload 运维面；
-	// 未装配时该组路由返回 404）。
+	// ChatConnectors chat connector supervisor (redacted observation + dead-letter/reload ops surface;
+	// when not assembled, that route group returns 404).
 	ChatConnectors *chatconnector.Supervisor
-	// ChatInboxReplay 聊天收件箱 replay 工具面（committed-but-unforwarded
-	// 泳道 + 单行重放进正常流；未装配时该组路由返回 404）。
+	// ChatInboxReplay chat inbox replay tool surface (committed-but-unforwarded
+	// lane + single-row replay back into the normal flow; when not assembled, that route group returns 404).
 	ChatInboxReplay *ChatInboxReplayer
-	// ChatConnectorNotifier 操作者公告出站缝（契约 79 行 Notify 语义的 HTTP
-	// 载体；未装配时 /notify 路由返回 404，镜像其余聊天运维面）。
+	// ChatConnectorNotifier operator announcement outbound seam (HTTP carrier of the contract's line-79 Notify semantics;
+	// when not assembled, /notify returns 404, mirroring the other chat ops surfaces).
 	ChatConnectorNotifier handlers.ChatConnectorNotifier
 }
 

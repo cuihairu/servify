@@ -30,8 +30,8 @@ func authPolicies(db *gorm.DB) []platformauth.TokenPolicy {
 
 func registerAuthRoutes(r *gin.Engine, deps Dependencies) {
 	auth := r.Group("/api/v1/auth")
-	// auth 公开面审计（P2-5 第二刀）：登录/注册/刷新/2FA 挑战/登出成败均
-	// 留痕（4xx 一并记录，凭据字段由审计层 redact）。
+	// auth public surface audit (P2-5 second slice): login/registration/refresh/2FA challenge/logout successes all
+	// leave traces (4xx recorded too; credential fields are redacted by the audit layer).
 	auth.Use(middleware.AuditMiddlewareWithFailures(deps.DB))
 	sessionRiskResolver := configscope.NewResolver(
 		deps.Config,
@@ -39,15 +39,15 @@ func registerAuthRoutes(r *gin.Engine, deps Dependencies) {
 		configscope.WithWorkspaceSessionRiskProvider(configscope.NewGormWorkspaceConfigProvider(deps.DB)),
 	)
 	authService := authapp.NewService(authinfra.NewGormRepository(deps.DB), deps.Config)
-	// refresh token 重放处置档位（P2-5 第三刀）：不依赖情报源，无条件注入
-	// （off/未配置时等价 no-op，刷新行为不变）。
+	// Refresh token replay disposition tier (P2-5 third slice): injected unconditionally, no intel source needed
+	// (off/unconfigured is equivalent to a no-op; refresh behavior unchanged).
 	authService.WithRefreshReusePolicy(deps.Config.Security.SessionRisk.RefreshReusePolicy)
 	authHandler := handlers.NewAuthHandler(authService).WithSessionRiskResolver(sessionRiskResolver)
 	if provider := sessionIPIntelligenceFromConfig(deps.Config); provider != nil {
 		authHandler = authHandler.WithSessionIPIntelligence(provider)
-		// 登录风险执行：情报源就位时按 login_enforcement 档位启用
-		// （off/未配置时注入等价 no-op，登录行为不变）。WithLoginRiskEnforcement
-		// 原地修改并返回同指针，2FA/OIDC handler 共享的本实例同步生效。
+		// Login risk enforcement: when the intel source is in place, enabled per the login_enforcement tier
+		// (off/unconfigured injection is equivalent to a no-op; login behavior unchanged). WithLoginRiskEnforcement
+		// modifies in place and returns the same pointer, so the instance shared by 2FA/OIDC handlers takes effect in sync.
 		authService.WithLoginRiskEnforcement(provider, deps.Config.Security.SessionRisk.LoginEnforcement)
 	}
 
@@ -55,8 +55,8 @@ func registerAuthRoutes(r *gin.Engine, deps Dependencies) {
 	auth.POST("/login", authHandler.Login)
 	auth.POST("/refresh", authHandler.RefreshToken)
 
-	// TOTP 两步验证：挑战步换会话在 public 组（限流沿用 auth 前缀 25rpm）；
-	// 绑定/解绑/恢复码自服务走 authMe 组。
+	// TOTP two-step verification: the challenge-step session swap lives in the public group (rate limit follows the auth prefix 25rpm);
+	// bind/unbind/recovery-code self-service goes through the authMe group.
 	auth2FA := handlers.NewAuth2FAHandler(authService)
 	auth.POST("/2fa/verify", auth2FA.VerifyLogin)
 
@@ -93,7 +93,7 @@ func registerOIDCRoutes(r *gin.Engine, deps Dependencies, authService authdelive
 		oidcGroup.GET("/status", oidcHandler.Status)
 		return
 	}
-	// SSO 关闭时 status 仍响应，前端据此决定是否渲染 SSO 按钮
+	// When SSO is disabled, status still responds; the frontend decides whether to render the SSO button based on it
 	r.GET("/api/v1/auth/oidc/status", handlers.NewOIDCHandler(nil, deps.Config.OIDC, nil, deps.Config.Server.Environment).Status)
 }
 
@@ -140,9 +140,9 @@ func registerUploadRoutes(r *gin.Engine, deps Dependencies) {
 	})
 	r.POST("/api/v1/upload", middleware.AuthMiddleware(deps.Config, deps.DB, authPolicies(deps.DB)...), uploadHandler.Upload)
 
-	// 访客面：远程协助录制元数据回写与同意表态（文件本体走上方
-	// /api/v1/upload；归属校验在服务内）。写操作挂审计（RA-3）：拒绝
-	// 表态与录制回写均落审计留痕。
+	// Visitor surface: remote assist recording metadata write-back and consent decisions (file bodies go through the
+	// /api/v1/upload above; ownership validation is inside the service). Write operations get audit (RA-3): both
+	// consent refusal and recording write-back land in the audit trail.
 	if deps.AssistHandlerService != nil {
 		recordingHandler := handlers.NewAssistRecordingHandler(deps.AssistHandlerService)
 		visitorAssistAuth := middleware.AuthMiddleware(deps.Config, deps.DB, authPolicies(deps.DB)...)
@@ -156,33 +156,33 @@ func registerUploadRoutes(r *gin.Engine, deps Dependencies) {
 			recordingHandler.RespondConsent)
 	}
 
-	// 聊天文本实时翻译（Phase 0/0.5，docs/realtime-translation-design.md）：
-	// 坐席与访客两面共用的单条消息翻译端点。单一注册点（与 /api/v1/upload
-	// 同款：AuthMiddleware 认证即可，无主体种类限制），未装配时不注册
-	// （nil 安全由装配层保证，不会出现匿名可打的降级端点）。
-	// 租户级用量配额见设计文档 §3.2（Phase 3）。
+	// Realtime chat text translation (Phase 0/0.5, docs/realtime-translation-design.md):
+	// the single-message translation endpoint shared by the agent and visitor sides. Single registration point (same style as /api/v1/upload:
+	// AuthMiddleware authentication suffices, no principal kind restriction); not registered when not assembled
+	// (nil safety is guaranteed by the assembly layer, so no anonymously hittable degraded endpoint appears).
+	// Tenant-level usage quota see design doc §3.2 (Phase 3).
 	if deps.TranslationHandlerService != nil {
 		r.POST("/api/v1/translation/translate",
 			middleware.AuthMiddleware(deps.Config, deps.DB, authPolicies(deps.DB)...),
 			handlers.NewTranslationHandler(deps.TranslationHandlerService).Translate)
 	}
 
-	// AI 首答反馈（V1.0 收敛 B3-1b，docs/v1-convergence-plan.md §5.3）：
-	// 坐席会话页与访客 widget 共用的"是否有帮助"评价端点。与 translate
-	// 端点同款单一注册点（AuthMiddleware 认证即可，无主体种类限制）；
-	// end_user 主体在服务内强制会话绑定（token 的 session_id 必须与答案
-	// 一致），未装配时不注册（无 DB 部署形态）。
+	// AI first-answer feedback (V1.0 convergence B3-1b, docs/v1-convergence-plan.md §5.3):
+	// the "was this helpful" rating endpoint shared by the agent session page and the visitor widget. Same single registration point as the translate
+	// endpoint (AuthMiddleware authentication suffices, no principal kind restriction);
+	// the end_user principal gets forced session binding inside the service (the token's session_id must match the answer),
+	// not registered when not assembled (no-DB deployment form).
 	if deps.AnswerFeedbackHandler != nil {
 		r.POST("/api/v1/ai/feedback",
 			middleware.AuthMiddleware(deps.Config, deps.DB, authPolicies(deps.DB)...),
 			deps.AnswerFeedbackHandler.SubmitFeedback)
 	}
 
-	// 会话翻译语言偏好（Phase 1 刀三，docs/realtime-translation-design.md
-	// §1.3）：与 translate 端点同款单一双面注册点（AuthMiddleware 认证即
-	// 可）；读向按认证主体推导——end_user → visitor 读向（强制会话绑定：
-	// token 的 session_id 必须与路径一致），其余主体 → agent 读向。未装配
-	// 时不注册（无 DB 部署形态）。
+	// Session translation language preference (Phase 1 slice three, docs/realtime-translation-design.md
+	// §1.3): same single dual-side registration point as the translate endpoint (AuthMiddleware authentication suffices);
+	// the read direction is derived from the authenticated principal — end_user → visitor read direction (forced session binding:
+	// the token's session_id must match the path), other principals → agent read direction. Not registered
+	// when not assembled (no-DB deployment form).
 	if deps.TranslationPreferenceHandlerService != nil {
 		prefHandler := handlers.NewTranslationPreferenceHandler(deps.TranslationPreferenceHandlerService)
 		prefAuth := middleware.AuthMiddleware(deps.Config, deps.DB, authPolicies(deps.DB)...)
@@ -193,20 +193,20 @@ func registerUploadRoutes(r *gin.Engine, deps Dependencies) {
 
 	isS3 := strings.EqualFold(strings.TrimSpace(cfg.Provider), "s3")
 	if isS3 {
-		// S3 模式：/uploads/<key> 302 到现签 presigned URL（或 public_base_url），
-		// 消息中固化的链接因此永不过期，且每次访问都经过本服务的限流与审计。
+		// S3 mode: /uploads/<key> 302s to a freshly signed presigned URL (or public_base_url),
+		// so links fixed in messages never expire, and every access goes through this service's rate limiting and audit.
 		r.GET("/uploads/*filepath", uploadsPresignRedirect(provider, cfg.S3))
 		return
 	}
-	// 本地模式不走 gin Static（底层 http.FileServer 会列目录）：公开面只
-	// 允许命中具体文件，目录与缺失一律 404（P2-5 第一刀）。
+	// Local mode does not use gin Static (the underlying http.FileServer lists directories): the public surface only
+	// allows hitting concrete files; directories and missing paths always 404 (P2-5 first slice).
 	uploadsHandler := r.Group("/uploads")
 	uploadsHandler.GET("/*filepath", uploadsLocalFileHandler(cfg.StoragePath))
 	uploadsHandler.HEAD("/*filepath", uploadsLocalFileHandler(cfg.StoragePath))
 }
 
-// uploadsLocalFileHandler 提供本地上传文件的只读访问：经 http.Dir 解析
-// （内部拒绝 `..` 逃逸），目录与不存在路径统一 404，不暴露存储拓扑。
+// uploadsLocalFileHandler provides read-only access to locally uploaded files: resolved via http.Dir
+// (internally refuses `..` escape); directories and nonexistent paths uniformly 404, storage topology not exposed.
 func uploadsLocalFileHandler(root string) gin.HandlerFunc {
 	fileSystem := http.Dir(root)
 	return func(c *gin.Context) {
@@ -249,7 +249,7 @@ func uploadsPresignRedirect(provider storage.Provider, s3Cfg config.S3UploadConf
 		}
 		url, err := provider.PresignedURL(key, int(expiry.Seconds()))
 		if err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "生成文件访问链接失败"})
+			c.JSON(http.StatusBadGateway, gin.H{"error": "failed to generate file access link"})
 			return
 		}
 		c.Redirect(http.StatusFound, url)

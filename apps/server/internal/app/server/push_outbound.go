@@ -13,25 +13,25 @@ import (
 	"gorm.io/gorm"
 )
 
-// PushOutboundDispatcher 把坐席回复推给离线访客的移动端：订阅
-// conversation.message_received，sender=agent 且会话有推送注册行
-// （push_tokens，迁移 000012）时按平台通道发送（ios=APNs / android=FCM）。
-// AI 回复不外推（与 email 出站同口径，防重复触达）。
+// PushOutboundDispatcher pushes agent replies to offline visitors' mobile clients: subscribes to
+// conversation.message_received; when sender=agent and the session has a push registration row
+// (push_tokens, migration 000012), sends over the platform channel (ios=APNs / android=FCM).
+// AI replies are not pushed out (same rule as email outbound, preventing double contact).
 //
-// 前台抑制：访客 WS 在线（hub IsSessionConnected）时跳过——正在聊天时
-// 弹系统推送是体验倒退；下线/切后台才补推。
+// Foreground suppression: skip while the visitor WS is online (hub IsSessionConnected) — popping
+// a system push while chatting is a UX regression; push only after offline/backgrounded.
 //
-// bus 的 handler 在发布方 goroutine 内同步执行，推送出站可达秒级，
-// 真实发送放独立 goroutine（失败仅记日志，不阻塞消息主链路）。
-// payload 双路径与 ChannelOutboundDispatcher 同构：inmemory bus 直接断言
-// 事件对象；redis bus 只透传 AggregateID，回查 messages 表。
-// 去重复用 outboundSeen（EventID 环形窗口）。
-// pushSender 是平台通道的窄接口（FCM/APNs 客户端天然满足；测试注入记录型假体）。
+// The bus handler runs synchronously inside the publisher's goroutine while push outbound can take seconds,
+// so real sending goes in a separate goroutine (failures only log; the message main path is not blocked).
+// The payload two paths are isomorphic to ChannelOutboundDispatcher: the inmemory bus asserts
+// the event object directly; the redis bus only passes AggregateID and queries the messages table.
+// Dedup reuses outboundSeen (EventID ring window).
+// pushSender is the narrow interface of a platform channel (FCM/APNs clients satisfy it naturally; tests inject recording fakes).
 type pushSender interface {
 	Send(ctx context.Context, deviceToken, title, body string, data map[string]string) error
 }
 
-// pushPresence 是访客在线判定的窄接口（WebSocketHub 满足；测试注入可控假体）。
+// pushPresence is the narrow interface for visitor-online checks (WebSocketHub satisfies it; tests inject controllable fakes).
 type pushPresence interface {
 	IsSessionConnected(sessionID string) bool
 }
@@ -39,14 +39,14 @@ type pushPresence interface {
 type PushOutboundDispatcher struct {
 	db       *gorm.DB
 	presence pushPresence
-	fcm      pushSender // android 通道
-	apns     pushSender // ios 通道
+	fcm      pushSender // android channel
+	apns     pushSender // ios channel
 	logger   *logrus.Logger
 	seen     *outboundSeen
 }
 
-// NewPushOutboundDispatcher 构建推送出站编排；fcm/apns 按凭证可用性各自
-// 可为 nil（对应平台跳过），两者皆 nil 时 Register 为无操作。
+// NewPushOutboundDispatcher builds the push outbound orchestration; fcm/apns may each be nil depending
+// on credential availability (the corresponding platform skips); when both are nil, Register is a no-op.
 func NewPushOutboundDispatcher(db *gorm.DB, presence pushPresence,
 	fcm pushSender, apns pushSender, logger *logrus.Logger) *PushOutboundDispatcher {
 	if logger == nil {
@@ -55,7 +55,7 @@ func NewPushOutboundDispatcher(db *gorm.DB, presence pushPresence,
 	return &PushOutboundDispatcher{db: db, presence: presence, fcm: fcm, apns: apns, logger: logger, seen: newOutboundSeen(4096)}
 }
 
-// Register 订阅会话消息事件；无可用通道（db/双通道皆缺）时为无操作。
+// Register subscribes to session message events; no-op when no channel is available (db/both channels missing).
 func (d *PushOutboundDispatcher) Register(bus eventbus.Bus) {
 	if bus == nil || d == nil || d.db == nil || (d.fcm == nil && d.apns == nil) {
 		return
@@ -75,8 +75,8 @@ func (d *PushOutboundDispatcher) dispatch(ctx context.Context, evt eventbus.Even
 	if d.seen.seenBefore(evt.ID()) {
 		return
 	}
-	// 前台抑制：访客 WS 在线不推；在线面未装配（presence==nil）时同样
-	// 跳过——没有抑制依据就不出站，宁可漏推不误推。
+	// Foreground suppression: do not push while the visitor WS is online; when the online surface is not assembled (presence==nil) also
+	// skip — without a suppression basis there is no outbound; better to miss a push than to push wrongly.
 	if d.presence == nil || d.presence.IsSessionConnected(sessionID) {
 		return
 	}
@@ -85,14 +85,14 @@ func (d *PushOutboundDispatcher) dispatch(ctx context.Context, evt eventbus.Even
 	if err := d.db.WithContext(ctx).
 		Where("session_id = ?", sessionID).
 		Find(&tokens).Error; err != nil || len(tokens) == 0 {
-		return // 无注册行/查询失败：不出站
+		return // no registration row/query failure: no outbound
 	}
 
 	summary := msg.Content
 	if len(summary) > 120 {
 		summary = summary[:120]
 	}
-	title := "您有新的客服回复"
+	title := "You have a new service reply"
 	data := map[string]string{"session_id": sessionID, "message_id": msg.ID}
 
 	for _, row := range tokens {
@@ -108,18 +108,18 @@ func (d *PushOutboundDispatcher) dispatch(ctx context.Context, evt eventbus.Even
 			sender = d.apns
 		}
 		if sender == nil {
-			continue // 未知 platform（注册白名单外残留行）：不出站
+			continue // unknown platform (residual row outside the registration allowlist): no outbound
 		}
 		if err := sender.Send(ctx, platformToken, title, summary, data); err != nil {
-			// 异步发送失败只记日志：推送可丢失（APNs/FCM 网关自身有重试语义）
+			// Async send failures only log: pushes can be lost (APNs/FCM gateways have their own retry semantics)
 			d.logger.WithError(err).Warnf("push outbound: platform=%s session=%s", row.Platform, sessionID)
 		}
 	}
 }
 
-// resolveMessage 与 ChannelOutboundDispatcher.resolveMessage 同构：优先事件
-// 对象取消息（inmemory bus 保真）；redis bus 只透传 AggregateID，回查该会话
-// 最新一条 agent 消息近似还原。
+// resolveMessage is isomorphic to ChannelOutboundDispatcher.resolveMessage: prefer taking the message from the event
+// object (inmemory bus fidelity); the redis bus only passes AggregateID and queries that session's
+// latest agent message to approximate a restore.
 func (d *PushOutboundDispatcher) resolveMessage(evt eventbus.Event) (string, conversationapp.ConversationMessageDTO, bool) {
 	if convEvt, ok := evt.(conversationapp.ConversationEvent); ok {
 		if msg, ok := convEvt.Payload.(conversationapp.ConversationMessageDTO); ok {

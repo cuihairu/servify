@@ -42,8 +42,8 @@ func SecurityWarnings(cfg *config.Config) []string {
 		warnings = append(warnings, "jwt.secret is empty or using the default value")
 	}
 	// Check for insecure database password (using shared list from config)
-	// sqlite 驱动无密码语义（DSN 是文件路径），豁免空密码警告——
-	// 否则 release-check 的 SQLite 回退形态（开发/CI 无 postgres）永远红灯。
+	// The sqlite driver has no password semantics (the DSN is a file path); exempt from the empty-password warning —
+	// otherwise the release-check SQLite fallback form (dev/CI without postgres) would stay red forever.
 	usingSQLite := strings.EqualFold(strings.TrimSpace(os.Getenv("DB_DRIVER")), "sqlite")
 	if !usingSQLite && config.InsecureDatabasePasswords[cfg.Database.Password] {
 		warnings = append(warnings, "database.password is empty or using a default value")
@@ -75,7 +75,7 @@ func SecurityWarnings(cfg *config.Config) []string {
 	if cfg.RagFlow.Enabled && strings.TrimSpace(cfg.RagFlow.DatasetID) == "" {
 		warnings = append(warnings, "ragflow is enabled but ragflow.dataset_id is empty")
 	}
-	// 移除知识provider未启用的警告（v0.1.0允许fallback模式）
+	// Removed the knowledge-provider-disabled warning (v0.1.0 allows fallback mode)
 	// if !cfg.Dify.Enabled && !cfg.WeKnora.Enabled {
 	// 	warnings = append(warnings, "no external knowledge provider is enabled; ai will rely on fallback mode only")
 	// }

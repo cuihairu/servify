@@ -19,48 +19,48 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// knowledgeSource 是「选定的知识源」统一视图：启动期 BuildAIAssembly 与请求级
-// runtimeServiceFromResolvedConfig 共用同一份选择与构造逻辑（此前两份 if-else
-// 已实际漂移：请求级缺 pgvector 分支与健康降级，见 P2-6 第八刀修复记录）。
-// dataset/kb id 由各 driver 内部持有（difykp/weknorakp NewProvider 入参），无需上浮。
+// knowledgeSource is the unified view of the "selected knowledge source": startup-time BuildAIAssembly and request-level
+// runtimeServiceFromResolvedConfig share the same selection and construction logic (the previous two if-else
+// blocks had actually drifted: the request level lacked the pgvector branch and health degradation; see the P2-6 eighth-slice fix record).
+// dataset/kb ids are held internally by each driver (difykp/weknorakp NewProvider inputs), no need to surface them.
 //
-// 运行期外部知识源故障由编排服务的 circuitBreaker 兜底；启动期选择时的健康
-// 检查与 require 语义见 knowledgeSourceOptions。真正的降级开关是
+// Runtime external knowledge source failures are handled by the orchestration service's circuitBreaker; for the startup selection's health
+// checks and require semantics see knowledgeSourceOptions. The real degradation switch is
 // cfg.Fallback.Enabled。
 type knowledgeSource struct {
 	driver knowledgeprovider.KnowledgeProvider
-	id     string // dify / weknora / pgvector；空 = 无外部知识源
+	id     string // dify / weknora / pgvector; empty = no external knowledge source
 }
 
 func (s knowledgeSource) present() bool { return s.driver != nil }
 
-// buildOrchestrated 用选定知识源构造编排服务，并注入出站模型参数
-// （ai.provider 对应配置族导出，零值 = provider 侧默认兜底）。业务指标
-// 由调用方按需 AttachBusinessMetrics（启动期不挂、请求级挂——保持既有
-// 挂载不对称）。
+// buildOrchestrated constructs the orchestration service with the selected knowledge source and injects outbound model parameters
+// (the config family for ai.provider is exported; zero value = provider-side default fallback). Business metrics
+// are attached by the caller via AttachBusinessMetrics as needed (not attached at startup, attached at request level — keeping the existing
+// attach asymmetry).
 func (s knowledgeSource) buildOrchestrated(base *aidelivery.AIService, llmProvider llm.LLMProvider, params aidelivery.AIRuntimeParams, logger *logrus.Logger, toolPorts ...aidelivery.AgentToolPorts) *aidelivery.OrchestratedEnhancedAIService {
 	return aidelivery.NewOrchestratedEnhancedAIService(base, llmProvider, s.driver, s.id, logger, toolPorts...).
 		WithRuntimeParams(params)
 }
 
 type knowledgeSourceOptions struct {
-	// checkHealth：启动期 true（选源前探测可达性）；请求级 false（纯构造，
-	// 不可达 BaseURL 也成功，运行期故障由 circuitBreaker 兜底）。
+	// checkHealth: true at startup (probe reachability before selecting a source); false at request level (pure construction,
+	// an unreachable BaseURL still succeeds; runtime failures are handled by the circuitBreaker).
 	checkHealth bool
-	// requireHealthy：健康检查失败时启动失败（RequireKnowledgeProviderHealthy /
-	// RequireWeKnoraHealthy 的合成语义）。
+	// requireHealthy: startup fails when the health check fails (the composite semantics of
+	// RequireKnowledgeProviderHealthy / RequireWeKnoraHealthy).
 	requireHealthy bool
-	// fallbackEnabled 透传 cfg.Fallback.Enabled：weknora 健康失败且未 require 时，
-	// true 降级为无知识源运行，false 启动失败。
+	// fallbackEnabled passes through cfg.Fallback.Enabled: when weknora health fails and require is off,
+	// true degrades to a no-knowledge-source run, false fails startup.
 	fallbackEnabled bool
 	healthTimeout   time.Duration
 	logger          *logrus.Logger
 }
 
-// selectKnowledgeSource 统一知识源选择链：ragflow（可选健康检查，健康失败
-// 降级 dify）→ dify（可选健康检查，健康失败降级 weknora）→ weknora（可选
-// 健康检查）。pgvector 不进此函数：它是全局声明 + 进程内 driver（绑 DB 与
-// embedding 实例），由调用方直通启动装配的实例。
+// selectKnowledgeSource is the unified knowledge source selection chain: ragflow (optional health check, degrade to dify on health failure)
+// → dify (optional health check, degrade to weknora on health failure) → weknora (optional
+// health check). pgvector does not enter this function: it is global-declared + in-process driver (bound to DB and
+// embedding instances), and the caller wires the startup-assembled instance directly.
 func selectKnowledgeSource(ragFlowConfig config.RagFlowConfig, difyConfig config.DifyConfig, weKnoraConfig config.WeKnoraConfig, opts knowledgeSourceOptions) (knowledgeSource, error) {
 	logger := opts.logger
 	if logger == nil {
@@ -80,8 +80,8 @@ func selectKnowledgeSource(ragFlowConfig config.RagFlowConfig, difyConfig config
 			if err := client.HealthCheck(ctx, ragFlowConfig.DatasetID); err != nil {
 				logger.Warnf("RagFlow health check failed: %v", err)
 				ragFlowHealthy = false
-				// ragflow 失败且 dify/weknora 也未启用时，require 语义直接启动
-				// 失败；任一后续源启用则继续走它自己的 require/fallback 语义。
+				// When ragflow fails and neither dify nor weknora is enabled, require semantics fail startup directly;
+				// if any later source is enabled, continue into its own require/fallback semantics.
 				if !difyConfig.Enabled && !weKnoraConfig.Enabled && opts.requireHealthy {
 					return knowledgeSource{}, fmt.Errorf("ragflow health check failed: %w", err)
 				}
@@ -111,8 +111,8 @@ func selectKnowledgeSource(ragFlowConfig config.RagFlowConfig, difyConfig config
 			if err := client.HealthCheck(ctx, difyConfig.DatasetID); err != nil {
 				logger.Warnf("Dify health check failed: %v", err)
 				difyHealthy = false
-				// dify 失败且 weknora 也未启用时，require 语义直接启动失败；
-				// weknora 启用则继续走 weknora 分支（由它自己的 require/fallback 语义兜底）。
+				// When dify fails and weknora is not enabled, require semantics fail startup directly;
+				// if weknora is enabled, continue into the weknora branch (handled by its own require/fallback semantics).
 				if !weKnoraConfig.Enabled && opts.requireHealthy {
 					return knowledgeSource{}, fmt.Errorf("dify health check failed: %w", err)
 				}
@@ -161,7 +161,7 @@ func selectKnowledgeSource(ragFlowConfig config.RagFlowConfig, difyConfig config
 	}, nil
 }
 
-// applyKnowledgeSource 把选定知识源落到 AIAssembly 统一视图字段。
+// applyKnowledgeSource writes the selected knowledge source into the AIAssembly unified view fields.
 func (a *AIAssembly) applyKnowledgeSource(source knowledgeSource, service aidelivery.HandlerService, runtime aidelivery.RuntimeService) {
 	a.KnowledgeDriver = source.driver
 	a.KnowledgeProviderID = source.id

@@ -10,9 +10,9 @@ import (
 	llmfactory "servify/apps/server/internal/platform/llm/factory"
 )
 
-// buildQualityService 装配质检扫描服务；quality 未启用（或无 DB）返回 nil，
-// worker 保持不注册。LLM 打分仅在 quality.llm.enabled 且所选 provider
-// （ai.provider）的 APIKey 就绪时挂载，否则自动降级为 rules-only。
+// buildQualityService assembles the quality scan service; returns nil when quality is not enabled (or no DB),
+// and the worker stays unregistered. LLM scoring is mounted only when quality.llm.enabled and the selected provider's
+// (ai.provider) APIKey is ready; otherwise it automatically degrades to rules-only.
 func (rt *Runtime) buildQualityService() *qualityapp.QualityService {
 	cfg := rt.Config
 	if !cfg.Quality.Enabled || rt.DB == nil {
@@ -27,8 +27,8 @@ func (rt *Runtime) buildQualityService() *qualityapp.QualityService {
 			OpenAI:    openAIConfig,
 			Anthropic: cfg.AI.Anthropic,
 		}
-		// 就绪判定跟随 provider 选型：openai 看作用域解析后的 api_key，
-		// anthropic 看全局段 api_key。
+		// Readiness follows the provider selection: openai looks at the api_key after scope resolution,
+		// anthropic looks at the global section api_key.
 		ready := openAIConfig.APIKey != ""
 		if strings.EqualFold(strings.TrimSpace(cfg.AI.Provider), "anthropic") {
 			ready = cfg.AI.Anthropic.APIKey != ""
@@ -42,12 +42,12 @@ func (rt *Runtime) buildQualityService() *qualityapp.QualityService {
 				provider = nil
 			}
 			if provider != nil {
-				// 打分模型参数沿用 quality.llm.*（与客服首答模型解耦；
-				// provider 切换时模型名需是所选 provider 的合法模型）。
+				// Scoring model parameters follow quality.llm.* (decoupled from the service first-answer model;
+				// when the provider switches, the model name must be a legal model of the selected provider).
 				scorer = qualityinfra.NewLLMScoreProvider(
 					provider,
 					qualityinfra.LLMRuntimeConfig{
-						Model:          cfg.Quality.LLM.Model, // 空则走 provider 默认模型
+						Model:          cfg.Quality.LLM.Model, // empty uses the provider default model
 						Temperature:    cfg.Quality.LLM.Temperature,
 						MaxInputChars:  cfg.Quality.LLM.MaxInputChars,
 						MaxTurnChars:   cfg.Quality.LLM.MaxTurnChars,

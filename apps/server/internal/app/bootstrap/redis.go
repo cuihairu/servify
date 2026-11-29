@@ -13,8 +13,8 @@ import (
 
 // OpenRedis initializes the shared Redis client when runtime features require it.
 func OpenRedis(cfg *config.Config) (*redis.Client, error) {
-	// redisRequired 对 nil cfg 返回 false，走到这里 cfg 必非 nil，
-	// 无需默认值兜底分支。
+	// redisRequired returns false for a nil cfg, so cfg must be non-nil here;
+	// no default-value fallback branch is needed.
 	if !redisRequired(cfg) {
 		return nil, nil
 	}

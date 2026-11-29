@@ -15,7 +15,7 @@ type emailPollProcessor interface {
 	PollOnce(ctx context.Context) (int, error)
 }
 
-// EmailPollWorker 周期轮询 IMAP 邮箱并把新邮件归并进会话（email.enabled 时注册）。
+// EmailPollWorker periodically polls the IMAP mailbox and merges new mail into sessions (registered when email.enabled).
 type EmailPollWorker struct {
 	processor emailPollProcessor
 	interval  time.Duration

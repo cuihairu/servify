@@ -1,9 +1,9 @@
-// translation_quota.go 租户级翻译配额门面装配（Phase 3，
-// docs/design/tenant-quota-policy.md）：enabled=false 零行为（返回原门面）；
-// enabled=true 在翻译门面外再包一层 QuotaGate（Redis 固定窗计量，meter
-// 故障 fail-open），unit/window/limit 与 redis 可用性在此 fail-fast 校验
-// （config.Validate 无枚举校验先例，装配期把关）。限额按 ctx 租户经
-// configscope 解析（system 默认 + 租户/工作区覆盖，db 为 nil 时只用系统值）。
+// translation_quota.go tenant-level translation quota facade assembly (Phase 3,
+// docs/design/tenant-quota-policy.md): enabled=false zero behavior (returns the original facade);
+// enabled=true wraps another QuotaGate layer outside the translation facade (Redis fixed-window metering, meter
+// failure fail-open); unit/window/limit and redis availability are fail-fast validated here
+// (config.Validate has no enum validation precedent; gate at assembly time). Limits are resolved per ctx tenant via
+// configscope (system default + tenant/workspace overrides; when db is nil only system values are used).
 package server
 
 import (
@@ -20,9 +20,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// buildTranslationQuotaGate 按配置构造配额门面：quota 关闭时原样返回 next；
-// next 为 nil 时同样原样返回（未装配翻译的部署形态）。返回错误仅发生在
-// enabled=true 且配置非法 / redis 缺失时（启动失败口径）。
+// buildTranslationQuotaGate constructs the quota facade from config: when quota is off, return next unchanged;
+// when next is nil, also return unchanged (deployment forms without translation assembled). Returned errors happen only
+// when enabled=true and the config is illegal / redis is missing (startup-failure rule).
 func buildTranslationQuotaGate(cfg *config.Config, db *gorm.DB, redisClient *redis.Client, next translationdelivery.HandlerService, logger *logrus.Logger) (translationdelivery.HandlerService, error) {
 	if cfg == nil || !cfg.Translation.Quota.Enabled || next == nil {
 		return next, nil
@@ -42,15 +42,15 @@ func buildTranslationQuotaGate(cfg *config.Config, db *gorm.DB, redisClient *red
 	if redisClient == nil {
 		return nil, errors.New("translation.quota.enabled requires redis (config event_bus.provider=redis)")
 	}
-	// window 已在上方经 ParseWindow 校验、redis 非空已检查，quotameter.New 的
-	// 两个失败条件（非法 window / nil client）均已前置排除，此处不再重复判错。
+	// window was validated via ParseWindow above and redis non-nil was checked, so both failure conditions of
+	// quotameter.New (illegal window / nil client) are pre-excluded; no repeated error checks here.
 	meter, _ := quotameter.New(redisClient, "translation", window)
 	return translationdelivery.NewQuotaGateWithLimitSource(next, meter, q.Limit, unit, newTranslationQuotaLimitSource(cfg, db), logger), nil
 }
 
-// newTranslationQuotaLimitSource 构造每请求限额解析器（租户/工作区覆盖层，
-// 租户与工作区身份取自 ctx）。db 为 nil 时返回 nil——部署形态无主库，
-// 配额只按系统默认限额把关。
+// newTranslationQuotaLimitSource constructs the per-request limit resolver (tenant/workspace override layer,
+// tenant and workspace identity taken from ctx). Returns nil when db is nil — the deployment form has no main DB,
+// quota is gated only by the system default limits.
 func newTranslationQuotaLimitSource(cfg *config.Config, db *gorm.DB) translationdelivery.QuotaLimitSource {
 	if db == nil {
 		return nil

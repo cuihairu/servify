@@ -20,8 +20,8 @@ var defaultStaticRoots = []string{
 	"/app/apps/admin",
 }
 
-// registerStatic 挂 SPA 静态兜底。demo-sdk 是开发演示资产，production 环境
-// 不再默认暴露（P3-3）：非 production 才尝试从 ./apps/demo-sdk/ 直接服务。
+// registerStatic mounts the SPA static fallback. demo-sdk is a dev demo asset; the production
+// environment no longer exposes it by default (P3-3): only non-production tries to serve from ./apps/demo-sdk/ directly.
 func registerStatic(r staticRegistrar, cfg *config.Config) {
 	root := detectStaticRoot(defaultStaticRoots)
 	serveDemoSDK := cfg == nil ||

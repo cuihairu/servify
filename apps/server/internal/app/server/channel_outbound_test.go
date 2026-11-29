@@ -139,7 +139,7 @@ func TestOutboundDispatch_AgentReplyOnEmailSession_Sends(t *testing.T) {
 		t.Fatalf("missing recipient header: %s", raw)
 	}
 	decoded := decodedMail(t, raw)
-	if !strings.Contains(decoded, "客服会话 #sess-1 的新回复") {
+	if !strings.Contains(decoded, "New reply in service session #sess-1") {
 		t.Fatalf("missing subject: %s", decoded)
 	}
 	if !strings.Contains(decoded, "您好，问题已解决") {

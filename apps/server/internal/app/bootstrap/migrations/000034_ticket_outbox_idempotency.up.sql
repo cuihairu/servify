@@ -1,16 +1,16 @@
--- 2026-11-06: 工单创建原子化与幂等（todo.md 工单创建原子化和幂等）。
+-- 2026-11-06: atomic and idempotent ticket creation (todo.md item: atomic and idempotent ticket creation).
 --
--- ① tickets.idempotency_key：请求幂等键（调用方稳定重试锚点）。可空文本，
---    仅创建路径写入；同 scope（tenant_id, workspace_id, idempotency_key）
---    唯一约束把同键重试收敛到已建工单（不产生重复单）。NULL 不受唯一约束
---    影响（postgres 允许多 NULL），无幂等键的旧路径不受影响。
--- ② ticket_outbox：工单可靠事件 outbox。工单行、初始状态记录与事件行在同一
---    DB 事务提交；worker 异步领取 pending 行投递到事件总线，按 event_id
---    全局唯一去重（重复投递不会发布两次）。状态机 pending --worker-->
---    delivered / failed(带 next_attempt_at 回到 pending) / dead。
+-- (1) tickets.idempotency_key: request idempotency key (stable retry anchor for callers). Nullable text,
+--    written only on the create path; the unique constraint on scope (tenant_id, workspace_id, idempotency_key)
+--    converges same-key retries onto the already-created ticket (no duplicate orders). NULL is unaffected by the unique
+--    constraint (postgres allows multiple NULLs); the legacy path without an idempotency key is unaffected.
+-- (2) ticket_outbox: reliable ticket event outbox. The ticket row, initial status record and event row commit in the same
+--    DB transaction; the worker asynchronously claims pending rows and delivers them to the event bus, deduplicating by
+--    globally unique event_id (a redelivered event is not published twice). State machine: pending --worker-->
+--    delivered / failed(with next_attempt_at back to pending) / dead.
 --
--- 与 models.Ticket / models.TicketOutbox 逐列对齐；sqlite 路径走 AutoMigrate
--- 不经过本文件。
+-- Column-aligned with models.Ticket / models.TicketOutbox; the sqlite path uses AutoMigrate
+-- and does not go through this file.
 ALTER TABLE "tickets" ADD COLUMN IF NOT EXISTS "idempotency_key" text;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_tickets_scope_idempotency_key" ON "tickets" ("tenant_id","workspace_id","idempotency_key","session_id");
@@ -19,8 +19,8 @@ CREATE TABLE IF NOT EXISTS "ticket_outboxes" ("id" bigserial,"event_id" varchar(
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_ticket_outbox_event_id" ON "ticket_outboxes" ("event_id");
 CREATE INDEX IF NOT EXISTS "idx_ticket_outbox_status_next_attempt" ON "ticket_outboxes" ("status","next_attempt_at");
 
--- ③ conversation_events.event_id：Timeline 投影按事件唯一标识去重（outbox
---    崩溃后重发同一事件时不再产生重复流水行）。既有行留空不冲突（Postgres
---    唯一索引允许多 NULL），订阅者恒填非空。
+-- (3) conversation_events.event_id: the timeline projection dedupes by unique event identity (after an outbox
+--    crash, resending the same event no longer produces duplicate timeline rows). Existing rows stay empty without conflict (Postgres
+--    unique index allows multiple NULLs); subscribers always fill a non-empty value.
 ALTER TABLE "conversation_events" ADD COLUMN IF NOT EXISTS "event_id" varchar(128);
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_conv_events_event_id" ON "conversation_events" ("event_id");

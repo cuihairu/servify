@@ -63,22 +63,22 @@ type Runtime struct {
 	AIService        aidelivery.RuntimeService
 	AIHandlerService aidelivery.HandlerService
 	AICopilot        *aidelivery.AgentCopilotService
-	// AnswerFeedbackHandler AI 首答反馈与检索分析（B3-1b §5.3/§8.3）。
+	// AnswerFeedbackHandler AI first-answer feedback and retrieval analysis (B3-1b §5.3/§8.3).
 	AnswerFeedbackHandler     *aidelivery.AnswerFeedbackHandler
 	TranslationHandlerService translationdelivery.HandlerService
-	// TranslationPreferenceHandlerService 会话翻译语言偏好（Phase 1 刀一）。
+	// TranslationPreferenceHandlerService session translation language preference (Phase 1 slice one).
 	TranslationPreferenceHandlerService translationdelivery.PreferenceHandlerService
-	// RealtimeTranslateService 会话消息自动翻译（Phase 1 刀二，hub 消费，
-	// agent 读向）。
+	// RealtimeTranslateService session message auto translation (Phase 1 slice two, hub consumer,
+	// agent read direction).
 	RealtimeTranslateService translationdelivery.RealtimeTranslateService
-	// RealtimeVisitorTranslateService 坐席消息自动翻译（Phase 1 刀三，坐席
-	// 发送口消费，visitor 读向）。
+	// RealtimeVisitorTranslateService agent message auto translation (Phase 1 slice three, agent
+	// send-path consumer, visitor read direction).
 	RealtimeVisitorTranslateService translationdelivery.RealtimeTranslateService
-	// HistoryTranslateService 历史消息批量标注（Phase 1 收尾，工作台历史
-	// 面消费，agent 读向）。
+	// HistoryTranslateService history message batch annotation (Phase 1 wrap-up, workspace history
+	// surface consumer, agent read direction).
 	HistoryTranslateService translationdelivery.HistoryTranslateService
-	// VoiceTranslationRuntime 语音翻译通道（Phase 2 刀二b-2；ai.asr 未配置
-	// 为 nil = 通道与路由都不装配）。
+	// VoiceTranslationRuntime voice translation channel (Phase 2 slice two b-2; unconfigured ai.asr
+	// = nil = neither channel nor routes assembled).
 	VoiceTranslationRuntime translationdelivery.VoiceStreamStarter
 	wsRuntime               websocketRunner
 	voiceHub                *realtimeplatform.VoiceHub
@@ -87,8 +87,8 @@ type Runtime struct {
 	RTCIceSource            realtimeplatform.ICEConfigSource
 	MessageRouter           realtimeplatform.MessageRouterRuntime
 	ConversationHandler     conversationdelivery.HandlerService
-	// TranslationStore 历史译文持久化（跨页缓存刀：工作台历史标注把译文
-	// 按语言键写入 messages.metadata，重翻页免重译）。
+	// TranslationStore history translation persistence (cross-page cache slice: workspace history annotation writes
+	// translations into messages.metadata keyed by language; re-opening a page skips re-translation).
 	TranslationStore         conversationdelivery.TranslationPersistence
 	VoiceCoordinator         *voicedelivery.Coordinator
 	VoiceProtocolRegistry    *voiceprotocol.Registry
@@ -120,7 +120,7 @@ type Runtime struct {
 	OpenConversationReader   conversationdelivery.OpenConversationReader
 	GuestTokenIssuer         conversationdelivery.GuestTokenIssuer
 	VisitorReadService       conversationdelivery.VisitorReadService
-	// ConversationTimeline 会话服务过程时间线只读面（V1.0 收敛 B1-2）。
+	// ConversationTimeline read-only surface of the session service process timeline (V1.0 convergence B1-2).
 	ConversationTimeline *conversationdelivery.TimelineAdapter
 	OIDCProvider         *oidcplatform.Provider
 	HTTPMetrics          *svcmetrics.HTTPMetrics
@@ -191,8 +191,8 @@ func BuildRuntime(cfg *config.Config, logger *logrus.Logger, db *gorm.DB, redisC
 	wireOperationalServices(rt, state)
 	wireTransferRuntime(rt, state)
 
-	// 启动期 catch-up（todo 197）：全部事件订阅注册完成后，重放 Redis 流内
-	// 已落库未派发的积压（崩溃窗口：XAdd 成功、pub/sub 通知丢失）。
+	// Startup catch-up (todo 197): after all event subscriptions are registered, replay the backlog in the Redis stream
+	// that is persisted but undelivered (crash window: XAdd succeeded, pub/sub notify lost).
 	replayEventBusBacklog(rt.Bus, rt.Logger)
 
 	// OIDC SSO: fail fast on a configured-but-broken provider so a server
@@ -282,14 +282,14 @@ func (rt *Runtime) WaitingQueueForWorker() *routingdelivery.HandlerServiceAdapte
 }
 
 // SurveysForWorker returns the satisfaction service for the survey email worker.
-// Worker 自身对 mailer 为 nil 的服务是无操作（直接返回），无需开关判断。
+// For the worker itself, a service with a nil mailer is a no-op (returns directly); no switch check needed.
 func (rt *Runtime) SurveysForWorker() satisfapp.SurveyEmailProcessor {
 	return rt.satisfactionSvc
 }
 
 // AutomationTimersForWorker returns the delay-timer processor for worker use.
-// 返回单一 module 实例（其自身即 TimerProcessor）——事件订阅与 webhook
-// dispatcher 都装配在它上面，delay 到期后的 call_webhook 动作依赖它。
+// Returns a single module instance (which itself is the TimerProcessor) — event subscriptions and the webhook
+// dispatcher are both assembled on it; the call_webhook action after a delay expires depends on it.
 func (rt *Runtime) AutomationTimersForWorker() automationapp.TimerProcessor {
 	if rt.automationModule == nil {
 		return nil

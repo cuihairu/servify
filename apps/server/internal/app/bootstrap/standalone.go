@@ -17,10 +17,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// 启动编排 seam：默认全部指向生产实现，生产行为不变。RunStandalone 在
-// WaitForShutdownSignal 阻塞、错误分支在真实依赖下难以全部触达，子进程测试
-// 经 ApplyFault（SERVIFY_SERVER_FAULT / CLI_RUN_VARIANT 驱动）注入失败以
-// 覆盖这些防御性分支（见 cmd/server/server_seams_test.go 与 cmd/cli 测试）。
+// Startup orchestration seams: all default to production implementations, so production behavior is unchanged. RunStandalone
+// blocks in WaitForShutdownSignal and error branches are hard to reach with real dependencies; subprocess tests
+// inject failures via ApplyFault (driven by SERVIFY_SERVER_FAULT / CLI_RUN_VARIANT) to
+// cover these defensive branches (see cmd/server/server_seams_test.go and cmd/cli tests).
 var (
 	resolveSchemaMode      = ResolveSchemaMode
 	runVersionedMigrations = RunMigrations
@@ -30,13 +30,13 @@ var (
 	shutdownHTTPServer     = func(srv *http.Server, ctx context.Context) error { return srv.Shutdown(ctx) }
 )
 
-// ApplyFault 在子进程内按 fault 值注入 seam 失败/分支。仅供子进程测试使用；
-// 生产进程不调用，seam 保持默认（生产实现）。
+// ApplyFault injects seam failures/branches inside the subprocess according to the fault value. For subprocess tests only;
+// production processes never call it and seams stay at their defaults (production implementations).
 func ApplyFault(fault string) {
 	switch fault {
 	case "versioned":
-		// versioned 分支 + RunMigrations 成功 + StartRuntime 失败：快速结束，
-		// 不真正监听端口。
+		// versioned branch + RunMigrations success + StartRuntime failure: finish quickly,
+		// without actually listening on the port.
 		resolveSchemaMode = func(string) SchemaManagementMode { return SchemaModeVersioned }
 		runVersionedMigrations = func(*gorm.DB) error { return nil }
 		startAppRuntime = func(*App) error { return fmt.Errorf("injected runtime failure") }
@@ -57,30 +57,30 @@ func ApplyFault(fault string) {
 	}
 }
 
-// StandaloneOptions 描述一次独立进程启动编排的入口差异点：cmd/server 与
-// cmd/cli run 共享同一编排根（RunStandalone），仅以下字段不同。
+// StandaloneOptions describes the entry-point differences of one standalone process startup orchestration: cmd/server and
+// cmd/cli run share the same orchestration root (RunStandalone) and differ only in the fields below.
 type StandaloneOptions struct {
-	// StartupArgs/StartupOutput 传给 ResolveRuntimeOverrides；cmd/server 传
-	// os.Args[1:]/os.Stdout，CLI 传 nil, nil 只吃环境变量与配置默认值。
+	// StartupArgs/StartupOutput are passed to ResolveRuntimeOverrides; cmd/server passes
+	// os.Args[1:]/os.Stdout, the CLI passes nil, nil to consume only env vars and config defaults.
 	StartupArgs   []string
 	StartupOutput io.Writer
-	// Migrate 为 true 时执行 schema 管理分支（versioned/automigrate/skip）；
-	// CLI 留 false（期望预迁移的库）。
+	// Migrate=true runs the schema management branch (versioned/automigrate/skip);
+	// the CLI leaves false (expects a pre-migrated database).
 	Migrate bool
-	// RegisterWorkers 非 nil 时在 runtime 启动后注册默认后台 workers；
-	// cmd/server 传 appworker.RegisterDefaultWorkers 包装（bootstrap 不能
-	// 反向 import app/worker），CLI 留 false（轻量本地运行定位）。
+	// RegisterWorkers, when non-nil, registers default background workers after the runtime starts;
+	// cmd/server passes an appworker.RegisterDefaultWorkers wrapper (bootstrap must not
+	// reverse-import app/worker), the CLI leaves false (lightweight local-run orientation).
 	RegisterWorkers func(app *App, cfg *config.Config, db *gorm.DB, rt *appserver.Runtime)
-	// EventBusDecorator 非空时对 BuildApp 产出的事件总线做观测包装
-	// （bootstrap 不能 import async：async→bootstrap for Worker，故由入口
-	// 注入 async.WireDefaultObservableBus）。
+	// EventBusDecorator, when non-empty, wraps the event bus produced by BuildApp with observability
+	// (bootstrap must not import async: async→bootstrap for Worker, so the entry point
+	// injects async.WireDefaultObservableBus).
 	EventBusDecorator func(bus eventbus.Bus, logger *logrus.Logger) eventbus.Bus
 }
 
-// RunStandalone 是独立进程的启动编排根：overrides 解析 → BuildApp → 事件总线
-// 观测接线 → 观测初始化 → 数据库（重试）→ schema 管理 → runtime 装配与启动 →
-// 可选 workers → HTTP server → 等待信号 → 优雅关停。每个阶段的错误以原
-// Fatalf 文案前缀返回，由入口统一 Fatal 退出（退出码与文案不变）。
+// RunStandalone is the startup orchestration root of a standalone process: overrides resolution → BuildApp → event bus
+// observability wiring → observability init → database (with retry) → schema management → runtime assembly and start →
+// optional workers → HTTP server → wait for signal → graceful shutdown. Each stage returns its error with the original
+// Fatalf wording as prefix; the entry point does a unified Fatal exit (exit code and wording unchanged).
 func RunStandalone(cfg *config.Config, opts StandaloneOptions) error {
 	overrides, err := ResolveRuntimeOverrides(cfg, opts.StartupArgs, opts.StartupOutput)
 	if err != nil {
@@ -129,15 +129,15 @@ func RunStandalone(cfg *config.Config, opts StandaloneOptions) error {
 			if err := AutoMigrate(db); err != nil {
 				return fmt.Errorf("failed to migrate database: %w", err)
 			}
-			// V1.0 收敛 B2-4：sqlite/AutoMigrate 路径的 default scope 回填
-			// （postgres 走 versioned SQL 迁移 000017_scope_backfill）。
+			// V1.0 convergence B2-4: default scope backfill on the sqlite/AutoMigrate path
+			// (postgres goes through the versioned SQL migration 000017_scope_backfill).
 			if counts, err := BackfillDefaultScope(db); err != nil {
 				return fmt.Errorf("failed to backfill default scope: %w", err)
 			} else if touched := sumScopeBackfillCounts(counts); touched > 0 {
 				logger.Infof("Scope backfill touched %d rows across core business tables", touched)
 			}
-			// 聊天平台接入：sqlite/AutoMigrate 路径的 Telegram EventID 旧格式
-			// 回填（postgres 走 versioned SQL 迁移 000031_...）。
+			// Chat platform onboarding: Telegram EventID legacy-format backfill on the
+			// sqlite/AutoMigrate path (postgres goes through the versioned SQL migration 000031_...).
 			if touched, err := BackfillTelegramEventIDs(db); err != nil {
 				return fmt.Errorf("failed to backfill telegram event ids: %w", err)
 			} else if touched > 0 {
@@ -145,9 +145,9 @@ func RunStandalone(cfg *config.Config, opts StandaloneOptions) error {
 			}
 		}
 
-		// 会话时间线对账回填（todo 197）：业务写入后、事件发布前崩溃会永久
-		// 缺 conversation.created 投影行；迁移完成后按 sessions 表对账补齐，
-		// 幂等可重复执行。两条 schema 路径（versioned/automigrate）都要走。
+		// Conversation timeline reconcile backfill (todo 197): a crash after business writes but before event publish
+		// permanently misses the conversation.created projection row; after migrations reconcile against the sessions table,
+		// idempotent and repeatable. Both schema paths (versioned/automigrate) must run it.
 		if touched, err := ReconcileConversationTimeline(db); err != nil {
 			return fmt.Errorf("failed to reconcile conversation timeline: %w", err)
 		} else if touched > 0 {
@@ -178,10 +178,10 @@ func RunStandalone(cfg *config.Config, opts StandaloneOptions) error {
 	return shutdownStandalone(logger, app, srv)
 }
 
-// shutdownStandalone 执行收尾段：跑 app 级 shutdown（workers/runtime/shutdown
-// hooks 聚合）、关 HTTP server。拆出成可直接调用的函数便于包内测试；HTTP
-// server 关闭失败是收尾硬错误，交由入口 Fatal 退出（与原 cmd/server 语义
-// 一致）。
+// shutdownStandalone runs the closing segment: app-level shutdown (workers/runtime/shutdown
+// hooks aggregated) and HTTP server close. Split into a directly callable function for in-package tests; an HTTP
+// server close failure is a fatal closing error handed to the entry point for Fatal exit (same semantics
+// as the original cmd/server).
 func shutdownStandalone(logger *logrus.Logger, app *App, srv *http.Server) error {
 	ctx, cancel := ShutdownContext(30 * time.Second)
 	defer cancel()

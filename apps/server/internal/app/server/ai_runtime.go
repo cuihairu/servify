@@ -27,30 +27,30 @@ type AIAssemblyOptions struct {
 	RequireWeKnoraHealthy           bool
 	SyncKnowledgeBase               bool
 	HealthCheckTimeout              time.Duration
-	// DB 是 pgvector 自建知识库所需的主库句柄（knowledge.provider=pgvector 时必填）。
+	// DB is the main database handle required by the pgvector self-built knowledge base (required when knowledge.provider=pgvector).
 	DB *gorm.DB
-	// Routing 是人工转接待队列契约；nil 时不注册 agent handoff 工具。
+	// Routing is the manual-handoff pending-queue contract; nil means no agent handoff tool is registered.
 	Routing routingdelivery.RuntimeService
 }
 
-// AIAssembly 是启动期 AI 装配的统一视图：知识源经 knowledgeSource 门面选择
-// 后只暴露 provider 无关字段（driver / id / healthy），provider 特定状态
-// （dify dataset id、weknora client 等）由各 driver 内部持有。
+// AIAssembly is the unified view of startup-time AI assembly: after the knowledge source is selected through the knowledgeSource facade it
+// only exposes provider-agnostic fields (driver / id / healthy); provider-specific state
+// (dify dataset id, weknora client, etc.) is held internally by each driver.
 type AIAssembly struct {
 	Service        aidelivery.HandlerService
 	RuntimeService aidelivery.RuntimeService
-	// Copilot 坐席 AI 辅助（建议回复/一键改写/会话摘要）：与首答共用
-	// LLM provider 与出站参数；会话历史口由 attachSessionHistory 回填。
+	// Copilot agent AI assist (suggested replies / one-click rewrite / conversation summary): shares the
+	// LLM provider and outbound parameters with the first answer; the session history source is filled by attachSessionHistory.
 	Copilot *aidelivery.AgentCopilotService
-	// Translation 聊天文本实时翻译（Phase 0）：与首答共用 LLM provider
-	// 与出站参数，无状态单条文本粒度（docs/realtime-translation-design.md）。
+	// Translation realtime chat text translation (Phase 0): shares the LLM provider
+	// and outbound parameters with the first answer, stateless at single-text granularity (docs/realtime-translation-design.md).
 	Translation              translationdelivery.HandlerService
 	KnowledgeDriver          knowledgeprovider.KnowledgeProvider
 	KnowledgeProviderID      string
 	KnowledgeProviderHealthy bool
 }
 
-// KnowledgeProvider 返回选定知识源 driver（KnowledgeDocHandler 消费；nil 安全）。
+// KnowledgeProvider returns the selected knowledge source driver (consumed by KnowledgeDocHandler; nil safe).
 func (a *AIAssembly) KnowledgeProvider(cfg *config.Config) knowledgeprovider.KnowledgeProvider {
 	if a == nil {
 		return nil
@@ -70,12 +70,12 @@ func BuildAIAssembly(cfg *config.Config, logger *logrus.Logger, opts AIAssemblyO
 
 	baseAI := aidelivery.NewAIService(openAIConfig.APIKey, openAIConfig.BaseURL)
 	baseAI.InitializeKnowledgeBase()
-	// LLM provider 与出站模型参数统一经 resolveLLMRuntime（ai.provider 选型）。
+	// LLM provider and outbound model parameters are uniformly resolved via resolveLLMRuntime (ai.provider selection).
 	llmProvider, runtimeParams, err := resolveLLMRuntime(cfg, resolver)
 	if err != nil {
 		return nil, err
 	}
-	// 基础编排服务（无外部知识源）：无知识源运行与 pgvector 降级路径共用。
+	// Base orchestration service (no external knowledge source): shared by the no-knowledge-source run and the pgvector degraded path.
 	defaultService := knowledgeSource{}.buildOrchestrated(baseAI, llmProvider, runtimeParams, logger, newScopedAgentToolPorts(opts.DB, opts.Routing))
 	assembly := &AIAssembly{
 		Service:        aidelivery.NewHandlerServiceAdapter(defaultService),
@@ -89,13 +89,13 @@ func BuildAIAssembly(cfg *config.Config, logger *logrus.Logger, opts AIAssemblyO
 		}),
 	}
 
-	// pgvector 自建知识库：knowledge.provider=pgvector 时优先于外部 provider，
-	// 复用主库连接与迁移已建的 knowledge_docs(vector(1536)) 表。
+	// pgvector self-built knowledge base: takes precedence over external providers when knowledge.provider=pgvector,
+	// reusing the main DB connection and the knowledge_docs(vector(1536)) table created by migrations.
 	if strings.TrimSpace(cfg.Knowledge.Provider) == "pgvector" {
 		return buildPgvectorAssembly(baseAI, llmProvider, runtimeParams, cfg, logger, opts, assembly)
 	}
-	// local 自含知识引擎：knowledge.provider=local 时同样优先于外部 provider，
-	// 零外部依赖（本地嵌入器 + 进程内余弦），sqlite 部署形态也可用。
+	// local self-contained knowledge engine: likewise takes precedence over external providers when knowledge.provider=local,
+	// zero external dependencies (local embedder + in-process cosine); also usable in sqlite deployment forms.
 	if strings.TrimSpace(cfg.Knowledge.Provider) == "local" {
 		return buildLocalAssembly(baseAI, llmProvider, runtimeParams, cfg, logger, opts, assembly)
 	}
@@ -114,7 +114,7 @@ func BuildAIAssembly(cfg *config.Config, logger *logrus.Logger, opts AIAssemblyO
 		return assembly, nil
 	}
 	enhanced := source.buildOrchestrated(baseAI, llmProvider, runtimeParams, logger, newScopedAgentToolPorts(opts.DB, opts.Routing))
-	// 知识同步仅在 weknora 驱动下执行（dify/pgvector 的索引由各自平台/迁移管理）。
+	// Knowledge sync runs only under the weknora driver (dify/pgvector indexes are managed by their own platform/migrations).
 	if source.id == "weknora" && opts.SyncKnowledgeBase {
 		syncCtx, syncCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer syncCancel()
@@ -126,9 +126,9 @@ func BuildAIAssembly(cfg *config.Config, logger *logrus.Logger, opts AIAssemblyO
 	return assembly, nil
 }
 
-// buildPgvectorAssembly 装配 pgvector 自建知识库驱动；健康检查失败时按
-// requireKnowledgeProviderHealthy 决定启动失败或降级为无知识源运行。
-// LLM provider 与出站模型参数由调用方经 resolveLLMRuntime 统一构造后传入。
+// buildPgvectorAssembly assembles the pgvector self-built knowledge base driver; when the health check fails,
+// requireKnowledgeProviderHealthy decides between startup failure and degradation to a no-knowledge-source run.
+// The LLM provider and outbound model parameters are constructed by the caller via resolveLLMRuntime and passed in.
 func buildPgvectorAssembly(
 	baseAI *aidelivery.AIService,
 	llmProvider llm.LLMProvider,
@@ -156,8 +156,8 @@ func buildPgvectorAssembly(
 		logger.Warnf("knowledge.provider=pgvector set but embedding.provider is not configured; continuing without it")
 		return fallback, nil
 	}
-	// 维度对账门（todo 194）：embedding 模型维度必须与 vector(1536) 列一致，
-	// 不一致在建索引/入库前显式报错，不得到首次写入才炸出 pg 维度错误。
+	// Dimension reconciliation gate (todo 194): the embedding model dimension must match the vector(1536) column;
+	// on mismatch, fail explicitly before index creation/insert instead of blowing up with a pg dimension error on first write.
 	if emb.Dimension() != pgvectorkp.EmbeddingDim {
 		err := fmt.Errorf("pgvector embedding dimension mismatch: embedding provider produces %d-dim vectors but knowledge_docs.embedding is vector(%d); align the embedding model or the column before indexing", emb.Dimension(), pgvectorkp.EmbeddingDim)
 		if opts.requireKnowledgeProviderHealthy() {
@@ -192,10 +192,10 @@ func buildPgvectorAssembly(
 	return fallback, nil
 }
 
-// buildLocalAssembly 装配本地自含知识引擎驱动；语义与 pgvector 分支一致：
-// 健康检查失败时按 requireKnowledgeProviderHealthy 决定启动失败或降级为
-// 无知识源运行。嵌入器建议配 embedding.provider=local（零依赖形态），
-// 也可指向 tei/xinference 等真实向量服务（维度需与历史分块一致）。
+// buildLocalAssembly assembles the local self-contained knowledge engine driver; semantics match the pgvector branch:
+// when the health check fails, requireKnowledgeProviderHealthy decides between startup failure and degradation
+// to a no-knowledge-source run. The embedder is recommended with embedding.provider=local (zero-dependency form),
+// but can also point to real vector services like tei/xinference (dimension must match historical chunks).
 func buildLocalAssembly(
 	baseAI *aidelivery.AIService,
 	llmProvider llm.LLMProvider,
@@ -249,9 +249,9 @@ func buildLocalAssembly(
 	return fallback, nil
 }
 
-// BuildEmbeddingProviderFromConfig 按配置构造 embedding provider。bootstrap 的
-// BuildEmbeddingProvider 薄委托到这里：app/server 不能反向 import bootstrap，
-// 而 pgvector/local 分支（同包）需要同一份 cfg→factory 的转换逻辑。
+// BuildEmbeddingProviderFromConfig constructs the embedding provider from config. bootstrap's
+// BuildEmbeddingProvider thinly delegates here: app/server must not reverse-import bootstrap,
+// while the pgvector/local branches (same package) need the same cfg→factory conversion logic.
 func BuildEmbeddingProviderFromConfig(cfg *config.Config) (embedding.Provider, error) {
 	if cfg == nil {
 		return nil, nil
@@ -285,9 +285,9 @@ func BuildEmbeddingProviderFromConfig(cfg *config.Config) (embedding.Provider, e
 	return embeddingProvider, err
 }
 
-// isGlobalKnowledgeProvider 判断 knowledge.provider 是否为「启动期装配的
-// 全局自建知识源」（pgvector / local）：二者都复用主库连接与启动实例，
-// 请求级重建不认识它们，scoped 服务必须直接复用全局装配结果。
+// isGlobalKnowledgeProvider reports whether knowledge.provider is a "startup-assembled
+// global self-built knowledge source" (pgvector / local): both reuse the main DB connection and the startup instance;
+// request-level rebuild does not know them, so scoped services must reuse the global assembly result directly.
 func isGlobalKnowledgeProvider(provider string) bool {
 	switch strings.TrimSpace(provider) {
 	case "pgvector", "local":

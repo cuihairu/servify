@@ -6,31 +6,31 @@ import (
 	"gorm.io/gorm"
 )
 
-// V1.0 收敛 B2-4（docs/v1-convergence-plan.md §9.4/§10 P2）：核心业务表
-// tenant_id/workspace_id 回填——default workspace 语义。历史版本写入的行
-// 可能留空 scope（创建早于租户过滤接线、或写入路径无租户上下文），回填后
-// 这些行获得确定的归属，可被 default 租户/工作区的过滤查询命中。
+// V1.0 convergence B2-4 (docs/v1-convergence-plan.md §9.4/§10 P2): backfill tenant_id/workspace_id on core business tables —
+// default workspace semantics. Rows written by historical versions
+// may carry empty scope (created before tenant filtering was wired, or written without tenant context); after backfill
+// these rows get definite ownership and can be hit by default tenant/workspace filtered queries.
 //
-// 两条执行路径，表清单必须保持一致：
+// Two execution paths; the table list must stay identical:
 //   - PostgreSQL：migrations/000017_scope_backfill.up.sql（versioned SQL）；
-//   - sqlite / AutoMigrate 路径：BackfillDefaultScope（本文件，启动与
-//     cmd/migrate -auto-migrate 时执行）。
+//   - sqlite / AutoMigrate path: BackfillDefaultScope (this file; runs at startup and
+//     during cmd/migrate -auto-migrate).
 //
-// 幂等：只改 NULL/'' 行，重复执行零改动；空库为天然 no-op（空库+既有库
-// 两态可跑）。tenant_id 与 workspace_id 两列独立回填，保留部分已有的
-// scope 值（如只缺 workspace 的行不会被改写租户）。
+// Idempotent: only touches NULL/'' rows; reruns make zero changes; an empty DB is a natural no-op (both the empty and
+// existing states are runnable). tenant_id and workspace_id are backfilled independently, preserving
+// already-present scope values (e.g. a row missing only workspace does not get its tenant rewritten).
 
-// DefaultScopeTenantID / DefaultScopeWorkspaceID 回填目标值（default
-// workspace 语义，与计划书 §9.4 口径一致）。
+// DefaultScopeTenantID / DefaultScopeWorkspaceID are the backfill target values (default
+// workspace semantics, consistent with plan §9.4).
 const (
 	DefaultScopeTenantID    = "default"
 	DefaultScopeWorkspaceID = "default"
 )
 
-// ScopeBackfillTables 回填覆盖的核心业务表（计划书 §10 P2 口径：
-// conversation / ticket / customer / knowledge / routing）。仅收录实际
-// 携带 scope 列的表：ticket_comments/ticket_files 无 tenant_id/workspace_id
-// （其 scope 经所属 ticket 传递），不入清单。
+// ScopeBackfillTables lists the core business tables covered by the backfill (plan §10 P2 scope:
+// conversation / ticket / customer / knowledge / routing). Only tables that actually
+// carry scope columns are included: ticket_comments/ticket_files have no tenant_id/workspace_id
+// (their scope travels via the owning ticket), so they are not listed.
 var ScopeBackfillTables = []string{
 	// conversation
 	"sessions",
@@ -40,7 +40,7 @@ var ScopeBackfillTables = []string{
 	"tickets",
 	// customer
 	"customers",
-	// knowledge（文档表）
+	// knowledge (document table)
 	"knowledge_docs",
 	// routing
 	"transfer_records",
@@ -48,8 +48,8 @@ var ScopeBackfillTables = []string{
 	"routing_assignments",
 }
 
-// BackfillDefaultScope 为 scope 字段为空的既有行补 default 租户/工作区。
-// 返回每张表改动的行数（两列合计）；空库全部为 0。
+// BackfillDefaultScope fills default tenant/workspace for existing rows whose scope fields are empty.
+// Returns the changed row count per table (both columns summed); all zeros on an empty DB.
 func BackfillDefaultScope(db *gorm.DB) (map[string]int64, error) {
 	result := make(map[string]int64, len(ScopeBackfillTables))
 	if db == nil {
@@ -75,7 +75,7 @@ func BackfillDefaultScope(db *gorm.DB) (map[string]int64, error) {
 	return result, nil
 }
 
-// sumScopeBackfillCounts 汇总各表改动行数（日志用）。
+// sumScopeBackfillCounts sums the changed row counts across tables (for logging).
 func sumScopeBackfillCounts(counts map[string]int64) int64 {
 	var total int64
 	for _, n := range counts {

@@ -11,12 +11,12 @@ import (
 	llmfactory "servify/apps/server/internal/platform/llm/factory"
 )
 
-// resolveLLMRuntime 按全局 ai.provider 构造 LLMProvider 并导出编排层模型
-// 参数——装配层唯一的 provider 构造入口（此前 openai.NewProvider 在本包
-// 散落多处、anthropic 从未接线）。openai 参数走 configscope 作用域解析
-// （租户/工作区可覆盖 key/base_url/model 等）；anthropic 仅全局配置段。
-// 未知 provider 返回错误：config 层 InsecureDefaults 已前置同类告警，
-// 这里是装配层兜底 gate（production/staging 在加载期就会先被拦下）。
+// resolveLLMRuntime constructs the LLMProvider from the global ai.provider and exports the orchestration-layer model
+// parameters — the only provider construction entry in the assembly layer (previously openai.NewProvider was
+// scattered in several places in this package and anthropic was never wired). openai parameters go through configscope scope resolution
+// (tenant/workspace can override key/base_url/model etc.); anthropic only has a global config section.
+// An unknown provider returns an error: the config layer InsecureDefaults already issues a same-class warning up front,
+// this is the assembly-layer fallback gate (production/staging would already be blocked at load time).
 func resolveLLMRuntime(cfg *config.Config, resolver *configscope.Resolver) (llm.LLMProvider, aidelivery.AIRuntimeParams, error) {
 	if cfg == nil {
 		cfg = &config.Config{}

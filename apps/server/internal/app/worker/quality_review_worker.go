@@ -15,8 +15,8 @@ type qualityScanProcessor interface {
 	RunScan(ctx context.Context) (int, error)
 }
 
-// QualityReviewWorker 周期扫描已结束会话：规则质检 + 可选 LLM 打分，
-// 失败重试与退避由 QualityService 自身记账。
+// QualityReviewWorker periodically scans ended sessions: rule quality checks + optional LLM scoring;
+// failure retries and backoff are accounted by QualityService itself.
 type QualityReviewWorker struct {
 	service  qualityScanProcessor
 	interval time.Duration

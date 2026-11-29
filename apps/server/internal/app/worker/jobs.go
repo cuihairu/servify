@@ -42,7 +42,7 @@ func jitter(base time.Duration, fraction float64) time.Duration {
 }
 
 type statisticsService interface {
-	// RunDailyStatsUpdate 聚合指定日期的每日统计（单轮，循环由 worker 驱动）。
+	// RunDailyStatsUpdate aggregates the daily stats for a given date (single round; the loop is worker-driven).
 	RunDailyStatsUpdate(ctx context.Context, day time.Time) error
 }
 
@@ -94,14 +94,14 @@ func RegisterDefaultWorkers(app *bootstrap.App, cfg *config.Config, db *gorm.DB,
 		app.RegisterWorker(NewEmailPollWorker(processor, interval, app.Logger))
 	}
 
-	// chat 渠道安装轮询：一个 supervisor 进程内管理所有已启用安装的
-	// memex 轮询循环（启动时按启用行装配，关停时统一取消）。
+	// chat channel installation polling: one supervisor process manages the
+	// memex polling loops of all enabled installations (assembled from enabled rows at startup, cancelled together at shutdown).
 	if supervisor := deps.ChatConnectorsForWorker(); supervisor != nil {
 		app.RegisterWorker(&chatConnectorWorker{supervisor: supervisor})
 	}
 
-	// 聊天原始报文留存（契约 30 天上限）：环境给了 SERVIFY_CHAT_PAYLOAD_KEY
-	// 才有 store；nil 保持留存关闭、worker 不注册。
+	// Chat raw message retention (contract 30-day cap): the store exists only when the environment provides SERVIFY_CHAT_PAYLOAD_KEY;
+	// nil keeps retention off and the worker unregistered.
 	if payloads := deps.ChatPayloadStoreForWorker(); payloads != nil {
 		app.RegisterWorker(NewChatPayloadRetentionWorker(payloads, 6*time.Hour, app.Logger))
 	}
@@ -127,8 +127,8 @@ func RegisterDefaultWorkers(app *bootstrap.App, cfg *config.Config, db *gorm.DB,
 
 	if cfg.Security.Audit.Enabled && db != nil {
 		retention := auditplatform.NewGormRetentionService(db, cfg.Security.Audit.Retention, cfg.Security.Audit.CleanupBatchSize)
-		// 冷热分层（T3）：配置归档目录时删除前先落 gzip JSON 快照冷层，
-		// 归档失败即中断本轮清理（不产生未归档删除）。
+		// Hot/cold tiering (T3): when an archive directory is configured, first drop a gzip JSON snapshot into the cold tier before deletion;
+		// an archive failure aborts this cleanup round (no unarchived deletions).
 		if dir := strings.TrimSpace(cfg.Security.Audit.ArchiveDir); dir != "" {
 			if writer, err := auditplatform.NewFileArchiveWriter(dir); err != nil {
 				app.Logger.Warnf("audit archive disabled: %v", err)
@@ -149,8 +149,8 @@ func RegisterDefaultWorkers(app *bootstrap.App, cfg *config.Config, db *gorm.DB,
 			app.Logger,
 		))
 	}
-	// 客户数据保留清理（B2-2b）：privacy.retention_days > 0 时按周期擦除
-	// 已结束会话的消息内容与已关闭工单的内容（默认关闭保持既有行为）。
+	// Customer data retention cleanup (B2-2b): when privacy.retention_days > 0, periodically erase
+	// message content of ended sessions and content of closed tickets (off by default, existing behavior kept).
 	if cfg.Privacy.RetentionDays > 0 && db != nil {
 		retention := customerapp.NewRetentionService(
 			customerinfra.NewGormDataBoundaryRepository(db),
@@ -158,10 +158,10 @@ func RegisterDefaultWorkers(app *bootstrap.App, cfg *config.Config, db *gorm.DB,
 		)
 		app.RegisterWorker(NewRetentionCleanupWorker(retention, cfg.Privacy.CleanupInterval, app.Logger))
 	}
-	// 后台 worker 观测接线：全部注册完成后统一注入 job 级 metrics 并包装，
-	// worker_active_jobs{worker_name}（包装层）与 worker_jobs_total /
-	// worker_job_duration_seconds（periodicJob 每轮 TrackJob）。
-	// collector 挂进程级 registry，同进程内只注册一次（测试会多次装配）。
+	// Background worker observability wiring: after all registrations, job-level metrics are injected and wrapped uniformly:
+	// worker_active_jobs{worker_name} (wrapper layer) and worker_jobs_total /
+	// worker_job_duration_seconds (periodicJob TrackJob each round).
+	// The collector mounts on the process-level registry, registered once per process (tests assemble repeatedly).
 	for i := range app.Workers {
 		if setter, ok := app.Workers[i].(jobMetricsAware); ok {
 			setter.setJobMetrics(sharedWorkerMetrics())
@@ -210,7 +210,7 @@ func (w *StatisticsWorker) Start() error {
 	done := make(chan struct{})
 	w.cancel = cancel
 	w.done = done
-	// 首轮只补当日；后续轮补当日+昨日（跨天边界漏算兜底）。
+	// The first round backfills only today; later rounds backfill today+yesterday (cross-day boundary undercount fallback).
 	firstRun := true
 	go func() {
 		defer close(done)
@@ -220,7 +220,7 @@ func (w *StatisticsWorker) Start() error {
 				firstRun = false
 				return w.service.RunDailyStatsUpdate(ctx, day)
 			}
-			// 两步独立执行（任一失败整轮记 failure，互不阻断）。
+			// The two steps run independently (any failure marks the whole round failed, without blocking each other).
 			return errors.Join(
 				w.service.RunDailyStatsUpdate(ctx, day),
 				w.service.RunDailyStatsUpdate(ctx, day.AddDate(0, 0, -1)),
@@ -251,7 +251,7 @@ func (w *StatisticsWorker) Stop(ctx context.Context) error {
 }
 
 type slaMonitorService interface {
-	// RunMonitorOnce 执行一轮 SLA 违约扫描（单轮，循环由 worker 驱动）。
+	// RunMonitorOnce runs one SLA breach scan (single round; the loop is worker-driven).
 	RunMonitorOnce(ctx context.Context) error
 }
 
@@ -487,11 +487,11 @@ func (w *RevokedTokenCleanupWorker) Stop(ctx context.Context) error {
 }
 
 type customerRetentionService interface {
-	// ScrubExpiredContent 执行一轮过期客户内容清理（单轮，循环由 worker 驱动）。
+	// ScrubExpiredContent runs one expired customer content cleanup (single round; the loop is worker-driven).
 	ScrubExpiredContent(ctx context.Context) (*customerapp.RetentionResult, error)
 }
 
-// RetentionCleanupWorker 周期执行过期客户内容擦除
+// RetentionCleanupWorker periodically erases expired customer content
 // （privacy.retention_days，V1.0 B2-2b）。
 type RetentionCleanupWorker struct {
 	service  customerRetentionService

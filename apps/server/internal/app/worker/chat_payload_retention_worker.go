@@ -15,8 +15,8 @@ type chatPayloadPurger interface {
 	Purge(ctx context.Context, now time.Time) (int, error)
 }
 
-// ChatPayloadRetentionWorker 周期清除过期的聊天原始报文留存副本
-// （契约：本地加密存储最长保留 30 天；删除失败的对象留下侧车下轮重试）。
+// ChatPayloadRetentionWorker periodically clears expired chat raw message retention copies
+// (contract: local encrypted storage kept at most 30 days; objects whose deletion fails leave a sidecar for the next round).
 type ChatPayloadRetentionWorker struct {
 	store    chatPayloadPurger
 	interval time.Duration

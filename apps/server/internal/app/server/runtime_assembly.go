@@ -111,8 +111,8 @@ func initializeObservability(rt *Runtime) {
 	}
 	svcmetrics.DefaultRegistry.RegisterGoCollector()
 	svcmetrics.DefaultRegistry.RegisterProcessCollector()
-	// errors_total 统一出口：先注册计数器，registerBaseMiddleware 才能挂
-	// StatusMiddleware 对全部路由的 5xx 打点。
+	// errors_total unified outlet: register the counter first so registerBaseMiddleware can mount
+	// StatusMiddleware 5xx metrics for all routes.
 	svcerrors.RegisterErrorMetrics(svcmetrics.DefaultRegistry)
 	rt.HTTPMetrics = svcmetrics.NewHTTPMetrics(svcmetrics.DefaultRegistry)
 	rt.BusinessMetrics = svcmetrics.NewBusinessMetrics(svcmetrics.DefaultRegistry)
@@ -123,12 +123,12 @@ func wireAIRuntime(rt *Runtime, routing routingdelivery.RuntimeService) (*AIAsse
 	if err != nil {
 		return nil, err
 	}
-	// 租户级配额限流（Phase 3，docs/design/tenant-quota-policy.md）：enabled
-	// 时在翻译门面外再包一层 QuotaGate（Redis 固定窗计量，meter 故障
-	// fail-open），REST / 实时自动翻译 / 历史批量标注 / 语音通道统一过门
-	// （构建于全部下游消费之前）；限额按 ctx 租户经 configscope 解析
-	// （system 默认 + 租户/工作区覆盖，无主库部署形态只用系统值）；
-	// enabled=false 零行为，校验见 buildTranslationQuotaGate。
+	// Tenant-level quota rate limiting (Phase 3, docs/design/tenant-quota-policy.md): when enabled,
+	// wrap another QuotaGate layer outside the translation facade (Redis fixed-window metering, meter failure
+	// fail-open); REST / realtime auto translation / history batch annotation / voice channel all pass the gate
+	// (built before all downstream consumers); limits are resolved per ctx tenant via configscope
+	// (system default + tenant/workspace overrides; no-main-DB deployment forms use system values only);
+	// enabled=false zero behavior; validation in buildTranslationQuotaGate.
 	gated, err := buildTranslationQuotaGate(rt.Config, rt.DB, rt.Redis, aiAssembly.Translation, rt.Logger)
 	if err != nil {
 		return nil, err
@@ -138,26 +138,26 @@ func wireAIRuntime(rt *Runtime, routing routingdelivery.RuntimeService) (*AIAsse
 	rt.AIHandlerService = NewScopedAIHandlerService(rt.Config, rt.Logger, rt.DB, aiAssembly.Service, aiAssembly.RuntimeService, rt.BusinessMetrics, routing)
 	rt.AICopilot = aiAssembly.Copilot
 	rt.TranslationHandlerService = aiAssembly.Translation
-	// 会话翻译语言偏好（Phase 1 刀一，docs/realtime-translation-design.md）：
-	// 存储依赖主库；无 DB 部署形态不装配（端点不注册，与 translate 端点
-	// 的 nil 安全口径一致）。
+	// Session translation language preference (Phase 1 slice one, docs/realtime-translation-design.md):
+	// storage depends on the main DB; not assembled in no-DB deployment forms (endpoint not registered, same
+	// nil-safety rule as the translate endpoint).
 	if rt.DB != nil {
 		prefService := translationapp.NewPreferenceService(translationinfra.NewGormPreferenceRepository(rt.DB))
 		rt.TranslationPreferenceHandlerService = translationdelivery.NewPreferenceHandlerService(prefService)
-		// 刀二/刀三：落库旁路的自动翻译复用同一偏好服务与翻译门面
-		// （aiAssembly.Translation 即 HandlerService 门面，结构化满足
-		// TranslateInvoker），仅偏好读向不同——hub 消费 agent 读向（访客
-		// → 坐席），坐席发送口消费 visitor 读向（坐席 → 访客）。无偏好/
-		// provider 未配置由契约静默跳过，错误由消费方记 Warn。
+		// Slice two/three: side-persisted auto translation reuses the same preference service and translation facade
+		//(aiAssembly.Translation is the HandlerService facade, structurally satisfying
+		// TranslateInvoker), only the preference read direction differs — the hub consumes the agent direction (visitor
+		// → agent), the agent send path consumes the visitor direction (agent → visitor). Missing preference/
+		// unconfigured provider is silently skipped by contract; errors are logged Warn by the consumer.
 		rt.RealtimeTranslateService = translationdelivery.NewRealtimeTranslateService(aiAssembly.Translation, prefService, translationdelivery.ViewerRoleAgent)
 		rt.RealtimeVisitorTranslateService = translationdelivery.NewRealtimeTranslateService(aiAssembly.Translation, prefService, translationdelivery.ViewerRoleVisitor)
-		// Phase 1 收尾：工作台历史面批量标注复用同一偏好服务与门面，
-		// 消费 agent 读向（坐席读访客消息的译文）。
+		// Phase 1 wrap-up: workspace history surface batch annotation reuses the same preference service and facade,
+		// consuming the agent direction (agent reading translations of visitor messages).
 		rt.HistoryTranslateService = translationdelivery.NewHistoryTranslateService(aiAssembly.Translation, prefService, translationdelivery.ViewerRoleAgent)
-		// Phase 2 刀二b-2：语音翻译通道（设计文档 §1.2 分发半边）。
-		// ai.asr 非空才装配（路由随之注册）；ai.tts 未配置降级仅字幕
-		// 形态（§3.2 合法降级面），其余 factory 错误记 Error 后停用
-		// （语音链路可选，不阻断核心启动）。
+		// Phase 2 slice two b-2: voice translation channel (design doc §1.2 distribution half).
+		// Assembled only when ai.asr is non-empty (routes registered accordingly); unconfigured ai.tts degrades to subtitle-only
+		// form (§3.2 legal degradation surface); other factory errors are logged Error and the channel disabled
+		//(the voice path is optional and does not block core startup).
 		recognizer, asrErr := asrfactory.New(rt.Config.AI.ASR)
 		switch {
 		case asrErr == nil:
@@ -181,17 +181,17 @@ func wireRealtimeRuntime(rt *Runtime) (*realtimeplatform.WebSocketHub, *realtime
 	wsHub := realtimeplatform.NewWebSocketHub()
 	rt.wsRuntime = wsHub
 	rt.RealtimeGateway = realtimeplatform.NewWebSocketAdapter(wsHub)
-	// 语音翻译通道 hub（Phase 2 刀二b-2）：runtime 由 wireAIRuntime 装配
-	// （ai.asr 未配置为 nil = 通道禁用，握手 503 兜底）。
+	// Voice translation channel hub (Phase 2 slice two b-2): runtime assembled by wireAIRuntime
+	//(unconfigured ai.asr = nil = channel disabled, handshake 503 fallback).
 	voiceHub := realtimeplatform.NewVoiceHub()
 	voiceHub.SetVoiceTranslationRuntime(rt.VoiceTranslationRuntime)
 	rt.voiceHub = voiceHub
 	return wsHub, voiceHub
 }
 
-// agentTransferTargetValidator 转接目标校验（并发转接 gate 的组合根适配器）：
-// 直查 agents 表（不套请求作用域）以区分「目标不存在 404」与「跨租户/工作区
-// 403」；可接判定与 routing 手动转接口径一致（非 offline 且未满载）。
+// agentTransferTargetValidator transfer target validation (composition-root adapter of the concurrent transfer gate):
+// queries the agents table directly (no request scope) to distinguish "target missing 404" from "cross-tenant/workspace
+// 403"; acceptance criteria consistent with routing manual transfer (not offline and not at capacity).
 type agentTransferTargetValidator struct {
 	db *gorm.DB
 }
@@ -221,47 +221,47 @@ func (v agentTransferTargetValidator) ValidateTransferTarget(ctx context.Context
 
 func wireConversationRuntime(rt *Runtime, wsHub *realtimeplatform.WebSocketHub, voiceHub *realtimeplatform.VoiceHub) (*conversationdelivery.WebSocketMessageAdapter, error) {
 	conversationRepo := conversationinfra.NewGormRepository(rt.DB)
-	// 会话关闭前拦截（v1-convergence-plan §7.1）：注入 ticket 查询面（同一
-	// rt.DB），Close 前置未结工单检查；ticket.SessionID 与会话 ID 同命名空间
-	// （sessions 表 ID，访客建单 PrepareCreateVisitorTicket 强校验存在性）。
+	// Intercept before session close (v1-convergence-plan §7.1): inject the ticket query surface (same
+	// rt.DB); Close runs the open-ticket pre-check; ticket.SessionID and session IDs share a namespace
+	//(sessions table ID; visitor ticket creation PrepareCreateVisitorTicket strictly validates existence).
 	conversationService := conversationapp.NewService(conversationRepo, rt.Bus).
 		AttachBusinessMetrics(rt.BusinessMetrics).
 		AttachOpenTicketChecker(ticketapp.NewQueryService(ticketinfra.NewGormRepository(rt.DB))).
 		AttachTransferTargetValidator(agentTransferTargetValidator{db: rt.DB})
 	rt.ConversationHandler = conversationdelivery.NewHandlerService(conversationService)
-	// 跨页缓存刀：conversation app service 结构化满足译文持久化窄契约
-	// （同 aiAssembly.Translation 满足 TranslateInvoker 的零适配口径），
-	// 工作台历史标注把批量译文按语言键写入 messages.metadata。
+	// Cross-page cache slice: the conversation app service structurally satisfies the translation persistence narrow contract
+	//(same zero-adaptation rule as aiAssembly.Translation satisfying TranslateInvoker),
+	// workspace history annotation writes batch translations into messages.metadata keyed by language.
 	rt.TranslationStore = conversationService
 	historyAdapter := conversationdelivery.NewWebSocketMessageAdapter(conversationService)
 	wsHub.SetConversationMessageWriter(historyAdapter)
-	// 开放平台：X-API-Key 只读会话面复用同一 conversation service。
+	// Open platform: the X-API-Key read-only session surface reuses the same conversation service.
 	rt.OpenConversationReader = conversationdelivery.NewOpenConversationAdapter(conversationService)
-	// 访客消息增量拉取（M3 §10 #1）：免认证访客端点读入口（会话存在校验 +
-	// lastMessageId 单调游标分页），路由挂 /api/v1 免认证链；conversation
-	// 服务同源复用（同一 ListMessagesAfter 查询链）。
+	// Visitor message incremental fetch (M3 §10 #1): unauthenticated visitor endpoint read entry (session existence validation +
+	// lastMessageId monotonic cursor pagination), routes on the /api/v1 unauthenticated chain; the conversation
+	// service is reused from the same source (the same ListMessagesAfter query chain).
 	rt.VisitorMessagesService = conversationdelivery.NewVisitorMessagesAdapter(conversationService, rt.DB)
-	// 访客 token 签发与 WS 握手校验（M3 §10 #2 / D6）：与 jwt.secret 同信任
-	// 域自签自验。装配层兜底空白 secret 拒启动（config gate 的第二层）；
-	// required 开启时 hub 挂校验闭包，关闭保持既有免校验握手行为。
+	// Visitor token issuance and WS handshake validation (M3 §10 #2 / D6): self-signed and self-verified in the same
+	// trust domain as jwt.secret. The assembly layer rejects empty secrets at startup as fallback (the second layer of the config gate);
+	// when required is on, the hub mounts the validation closure; when off, the existing validation-free handshake behavior stays.
 	guestIssuer, err := conversationdelivery.NewGuestTokenService(rt.Config.JWT.Secret, rt.Config.Security.GuestToken.TTL)
 	if err != nil {
 		return nil, fmt.Errorf("guest token issuer: %w", err)
 	}
 	rt.GuestTokenIssuer = guestIssuer
-	// 访客未读数/已读游标（M3 §10 #3）：同一 conversation service 与
-	// 会话存在性口径（首条消息持久化建行），免认证 REST 面与 §10 #1 同构。
+	// Visitor unread count/read cursor (M3 §10 #3): the same conversation service and
+	// session existence semantics (the first persisted message creates the row); the unauthenticated REST surface is isomorphic to §10 #1.
 	rt.VisitorReadService = conversationdelivery.NewVisitorReadAdapter(conversationService, rt.DB)
-	// V1.0 收敛 B1（docs/v1-convergence-plan.md §3.1）：会话服务过程事件
-	// 流水投影——事件总线上的 conversation.* / routing.* 事件落
-	// conversation_events（Service Timeline 数据源），只读投影不进业务写路径。
+	// V1.0 convergence B1 (docs/v1-convergence-plan.md §3.1): session service process event
+	// timeline projection — conversation.* / routing.* events on the event bus land in
+	// conversation_events (the Service Timeline data source); the read-only projection does not enter business write paths.
 	conversationEventRepo := conversationinfra.NewConversationEventRepository(rt.DB)
 	conversationdelivery.NewEventBusSubscriber(conversationEventRepo).Register(rt.Bus)
-	// Timeline 只读面（B1-2）：与投影同一仓储，GET /omni/sessions/:id/timeline。
+	// Timeline read-only surface (B1-2): same repository as the projection, GET /omni/sessions/:id/timeline.
 	rt.ConversationTimeline = conversationdelivery.NewTimelineAdapter(conversationEventRepo)
 	if rt.Config.Security.GuestToken.Required {
 		wsHub.SetTokenValidator(conversationdelivery.NewGuestTokenValidator(rt.Config.JWT.Secret))
-		// 语音通道同源校验：同一访客 token 信任域、同一会话绑定语义。
+		// Voice channel same-source validation: same visitor token trust domain, same session binding semantics.
 		if voiceHub != nil {
 			voiceHub.SetTokenValidator(conversationdelivery.NewGuestTokenValidator(rt.Config.JWT.Secret))
 		}
@@ -271,10 +271,10 @@ func wireConversationRuntime(rt *Runtime, wsHub *realtimeplatform.WebSocketHub, 
 	return historyAdapter, nil
 }
 
-// attachSessionHistory 把会话历史读取口回填给 AI 面（多轮上下文）：
-// scoped 包装器覆盖请求级重建，启动装配的编排实例覆盖 pgvector 等全局
-// 路径。conversation service 晚于 AI 装配构建，所以是事后回填而不是
-// 构造参数；全部 nil 安全，loader 为 nil 时整体跳过（单轮历史行为）。
+// attachSessionHistory backfills the session history read source to the AI surface (multi-turn context):
+// the scoped wrapper overrides request-level rebuild, and the startup-assembled orchestration instance covers pgvector and other global
+// paths. The conversation service is built later than the AI assembly, so this is post-hoc backfill rather than
+// a constructor parameter; all nil safe, skipped entirely when loader is nil (single-turn history behavior).
 func attachSessionHistory(rt *Runtime, aiAssembly *AIAssembly, loader aidelivery.SessionHistoryLoader, routing routingdelivery.RuntimeService) {
 	if rt == nil || aiAssembly == nil || loader == nil {
 		return
@@ -288,13 +288,13 @@ func attachSessionHistory(rt *Runtime, aiAssembly *AIAssembly, loader aidelivery
 	if v, ok := aiAssembly.RuntimeService.(*aidelivery.OrchestratedEnhancedAIService); ok {
 		v.WithSessionHistory(loader)
 	}
-	// 坐席 Copilot 与首答同用一份会话历史口径（suggest_reply/摘要）。
+	// Agent Copilot shares one session history rule with the first answer (suggest_reply/summary).
 	if rt.AICopilot != nil {
 		rt.AICopilot.WithSessionHistory(loader)
 	}
 }
 
-// wireEmailRuntime 按需构建单邮箱 IMAP 渠道（enabled=false 时不构建任何组件）。
+// wireEmailRuntime builds the single-mailbox IMAP channel on demand (no components built when enabled=false).
 func wireEmailRuntime(rt *Runtime, conversationService *conversationapp.Service) {
 	cfg := rt.Config.Email
 	if !cfg.Enabled {
@@ -324,14 +324,14 @@ func wireEmailRuntime(rt *Runtime, conversationService *conversationapp.Service)
 		Logger:   rt.Logger,
 	})
 
-	// 坐席回复按会话渠道出站：email 渠道启用时把 agent 消息回发访客邮箱
+	// Agent replies outbound via the session channel: when the email channel is enabled, agent messages are sent back to the visitor's mailbox
 	NewChannelOutboundDispatcher(rt.DB, rt.emailAdapter, rt.Logger).Register(rt.Bus)
 }
 
-// wirePushRuntime 按需构建移动端推送下发通道（enabled=false 时不构建任何组件）。
-// 双层 gate 兜底层：凭证畸形（服务账号 JSON / .p8 解析失败）在装配处返回
-// error 拒绝启动——config.InsecureDefaults 的 warning 面已在 production
-// 拒绝缺凭证，这里拦"配了但坏"。双通道都未配凭证时静默不订阅（告警面已提示）。
+// wirePushRuntime builds the mobile push delivery channel on demand (no components built when enabled=false).
+// Double-gate fallback layer: malformed credentials (service account JSON / .p8 parse failure) return an
+// error at assembly and refuse startup — config.InsecureDefaults' warning surface already rejects missing credentials in production;
+// this intercepts "configured but broken". When neither channel has credentials, silently do not subscribe (the warning surface already says so).
 func wirePushRuntime(rt *Runtime, wsHub *realtimeplatform.WebSocketHub) error {
 	cfg := rt.Config.Push
 	if !cfg.Enabled {
@@ -362,8 +362,8 @@ func wirePushRuntime(rt *Runtime, wsHub *realtimeplatform.WebSocketHub) error {
 
 func wireRoutingRuntime(rt *Runtime) *routingapp.Service {
 	routingRepo := routinginfra.NewGormRepository(rt.DB)
-	// V1.0 收敛 B2-1（docs/v1-convergence-plan.md §6.2）：多因子打分引擎，
-	// 分配评分落 routing_assignments 审计；推荐只影响候选序列不自动执行。
+	// V1.0 convergence B2-1 (docs/v1-convergence-plan.md §6.2): multi-factor scoring engine,
+	// assignment scores land in routing_assignments audit; recommendations only affect candidate order, never auto-execute.
 	return routingapp.NewService(routingRepo, rt.Bus).AttachBusinessMetrics(rt.BusinessMetrics).
 		WithScorer(routingapp.NewDefaultScorer(routingapp.WeightSet{}))
 }
@@ -375,7 +375,7 @@ func wireRealtimeGateways(rt *Runtime, wsHub *realtimeplatform.WebSocketHub) (*r
 		StaticAuthSecret: rt.Config.WebRTC.TURN.StaticAuthSecret,
 		TTL:              rt.Config.WebRTC.TURN.TTL,
 	}
-	// 装配层兜底 gate：与 config.InsecureDefaults 的零容忍告警成对（双层 gate）。
+	// Assembly-layer fallback gate: paired with config.InsecureDefaults' zero-tolerance warning (double gate).
 	if err := turn.Validate(); err != nil {
 		return nil, fmt.Errorf("webrtc turn: %w", err)
 	}
@@ -383,15 +383,15 @@ func wireRealtimeGateways(rt *Runtime, wsHub *realtimeplatform.WebSocketHub) (*r
 	rt.Logger.Infof("WebRTC ICE assembled: %s", ice.Describe())
 	webrtcService := realtimeplatform.NewWebRTCService(ice, wsHub)
 	wsHub.SetWebRTCService(webrtcService)
-	// Phase 3：语音音轨 PC 与会话 WebRTC 同源 ICE 配置（wireRealtimeRuntime
-	// 先行装配 voiceHub）。
+	// Phase 3: voice track PC and session WebRTC share the same ICE configuration source (wireRealtimeRuntime
+	// assembles voiceHub first).
 	rt.voiceHub.SetICEServers(webrtcService.ICEServers())
 	rt.RTCGateway = realtimeplatform.NewWebRTCAdapter(webrtcService)
-	// REST 下发口与 WS 推送消费同一份装配结果（ICEConfigSource 由 *WebRTCService 实现）。
+	// The REST delivery surface and WS push consume the same assembly result (ICEConfigSource is implemented by *WebRTCService).
 	rt.RTCIceSource = webrtcService
 	rt.MessageRouter = realtimeplatform.NewMessageRouter(rt.AIService, wsHub, rt.DB)
 	wsHub.SetAIService(rt.AIService)
-	// 刀二：hub 自动翻译旁路（可选；未装配保持纯广播行为）。
+	// Slice two: hub auto-translation bypass (optional; without assembly, pure broadcast behavior stays).
 	if rt.RealtimeTranslateService != nil {
 		wsHub.SetSessionTranslationService(rt.RealtimeTranslateService)
 	}
@@ -432,8 +432,8 @@ func wireVoiceRuntime(rt *Runtime, webrtcService *realtimeplatform.WebRTCService
 		if rt.Config.Voice.Twilio.AuthToken == "" {
 			return fmt.Errorf("voice.pstn.provider is twilio but voice.twilio.auth_token is empty")
 		}
-		// RegisterSignaling 仅在 registry/adapter 为 nil 时报错；registry
-		// 刚创建、NewAdapter 恒返回非 nil，与上方三处注册同样忽略返回值。
+		// RegisterSignaling only errors when registry/adapter are nil; the registry
+		// was just created and NewAdapter always returns non-nil, so like the three registrations above the return value is ignored.
 		_ = rt.VoiceProtocolRegistry.RegisterSignaling(twiliovoice.NewAdapter(rt.Config.Voice.Twilio.AuthToken))
 	}
 	_ = rt.VoiceProtocolRegistry.RegisterMedia(voicedelivery.NewWebRTCAdapter(voiceService))
@@ -442,8 +442,8 @@ func wireVoiceRuntime(rt *Runtime, webrtcService *realtimeplatform.WebRTCService
 	return nil
 }
 
-// newAgentRegistry 按 Redis 可用性选择坐席运行态 registry：
-// 有 Redis 走多实例共享，否则退化为单机内存态。
+// newAgentRegistry selects the agent runtime registry by Redis availability:
+// with Redis, multi-instance sharing; otherwise degrade to single-node in-memory state.
 func newAgentRegistry(db *gorm.DB, redisClient *redis.Client, logger *logrus.Logger) agentapp.RuntimeRegistry {
 	if redisClient != nil {
 		logger.Info("using redis-backed agent registry for multi-instance support")
@@ -453,11 +453,11 @@ func newAgentRegistry(db *gorm.DB, redisClient *redis.Client, logger *logrus.Log
 	return agentinfra.NewInMemoryRegistry()
 }
 
-// replayEventBusBacklog 启动期 catch-up（todo 197）：全部订阅注册完成后重放
-// Redis 流内已落库未派发的积压（XAdd 成功、pub/sub 通知丢失的崩溃窗口）。
-// 仅对 *eventbus.RedisBus 生效（测试 stub/nil bus 跳过）；失败仅告警不阻断
-// 启动——重放是恢复面，缺它只退回旧行为（流内条目滞留到下次重启），不值得
-// 让进程起不来。
+// replayEventBusBacklog startup catch-up (todo 197): after all subscriptions are registered, replay the
+// backlog in the Redis stream that is persisted but undelivered (the crash window where XAdd succeeded but the pub/sub notify was lost).
+// Only effective for *eventbus.RedisBus (test stubs/nil bus skip); failures only warn and do not block
+// startup — replay is a recovery surface; without it we only fall back to old behavior (stream entries linger until next restart), not worth
+// making the process fail to start.
 func replayEventBusBacklog(bus eventbus.Bus, logger *logrus.Logger) {
 	redisBus, ok := bus.(*eventbus.RedisBus)
 	if !ok || redisBus == nil {
@@ -478,8 +478,8 @@ func wireOperationalServices(rt *Runtime, state *runtimeAssemblyState) {
 	rt.SLAService = slaService
 	rt.slaService = slaService
 
-	// automation：单一 module 实例贯穿 HTTP/eventbus/SLA/timer worker，
-	// 避免 facade 与 delivery 各持一份实例的 split-brain。
+	// automation: a single module instance across HTTP/eventbus/SLA/timer worker,
+	// avoiding a split-brain where facade and delivery each hold an instance.
 	autoModule := automationapp.NewService(automationinfra.NewGormRepository(rt.DB))
 	rt.AutomationHandlerService = automationdelivery.NewHandlerServiceAdapter(autoModule)
 	automationdelivery.NewEventBusSubscriber(autoModule).Register(rt.Bus)
@@ -489,15 +489,15 @@ func wireOperationalServices(rt *Runtime, state *runtimeAssemblyState) {
 
 	rt.CustomerHandlerService = customerdelivery.NewHandlerService(rt.DB)
 
-	// 远程协助：会话/录制/标注（媒体面走既有 WS+RTC，不在此装配）；
-	// 会话治理参数（TTL/坐席并发上限）从 config.security.remote_assist 接线。
+	// Remote assist: sessions/recordings/annotations (the media surface uses existing WS+RTC, not assembled here);
+	// session governance parameters (TTL/agent concurrency cap) wired from config.security.remote_assist.
 	rt.AssistHandlerService = assistdelivery.NewHandlerService(
 		assistapp.NewAssistService(assistinfra.NewGormRepository(rt.DB), assistapp.Options{
 			SessionTTL:        rt.Config.Security.RemoteAssist.SessionTTL,
 			MaxActivePerAgent: rt.Config.Security.RemoteAssist.MaxActivePerAgent,
 		}))
 
-	// agent：单一 module 实例贯穿 HTTP/组管理/routing 转接/workspace。
+	// agent: a single module instance across HTTP/group management/routing transfer/workspace.
 	agentRepo := agentinfra.NewGormRepository(rt.DB)
 	agentRegistry := newAgentRegistry(rt.DB, rt.Redis, rt.Logger)
 	agentModule := agentapp.NewService(agentRepo, agentRegistry)
@@ -507,7 +507,7 @@ func wireOperationalServices(rt *Runtime, state *runtimeAssemblyState) {
 	go agentdelivery.NewRuntimeMaintenance(rt.Logger, agentModule).Start(context.Background())
 	state.agentAdapter = agentAdapter
 
-	// statistics：单一 module 实例贯穿 HTTP/eventbus/每日统计 worker。
+	// statistics: a single module instance across HTTP/eventbus/daily stats worker.
 	analyticsModule := analyticsapp.NewService(analyticsinfra.NewGormRepository(rt.DB))
 	rt.StatisticsHandlerService = analyticsdelivery.NewHandlerServiceAdapter(analyticsModule)
 	analyticsdelivery.NewEventBusSubscriber(analyticsModule).Register(rt.Bus)
@@ -517,8 +517,8 @@ func wireOperationalServices(rt *Runtime, state *runtimeAssemblyState) {
 	rt.SatisfactionService = satisfactionService
 	rt.satisfactionSvc = satisfactionService
 	state.satisfactionService = satisfactionService
-	// CSAT 邮件：评分链接基地址 + email 渠道启用时注入 SMTP 投递器
-	//（mailer 未注入时 ScheduleSurvey 维持旧行为：直接置 sent）。
+	// CSAT mail: rating link base address + SMTP deliverer injected when the email channel is enabled
+	//(without a mailer, ScheduleSurvey keeps the old behavior: mark sent directly).
 	satisfactionService.SetSurveyLinkBaseURL(rt.Config.Server.PublicBaseURL)
 	if rt.smtpSender != nil {
 		smtpFrom := rt.Config.Email.SMTP.From
@@ -539,16 +539,16 @@ func wireOperationalServices(rt *Runtime, state *runtimeAssemblyState) {
 	customFieldModule := customfieldapp.NewService(customfieldinfra.NewGormRepository(rt.DB))
 	rt.CustomFieldService = customfielddelivery.NewHandlerServiceAdapter(customFieldModule)
 	rt.KnowledgeDocHandler = knowledgedelivery.NewHandlerServiceWithProvider(rt.DB, state.aiAssembly.KnowledgeProvider(rt.Config))
-	// AI 首答反馈与检索分析（B3-1b §5.3/§8.3）：与 scoped 记录路径共用
-	// ai_answers 表（写侧在 ai/delivery AnswerStore）。
+	// AI first-answer feedback and retrieval analysis (B3-1b §5.3/§8.3): shares the
+	// ai_answers table with the scoped recording path (write side in ai/delivery AnswerStore).
 	rt.AnswerFeedbackHandler = aidelivery.NewAnswerFeedbackHandler(
 		aiapp.NewAnswerFeedbackService(
 			aiinfra.NewGormAnswerRepository(rt.DB),
 			aiinfra.NewGormAnswerFeedbackRepository(rt.DB),
 		),
 	)
-	// 客户侧推荐（P2-0 RQ-5）：module 单实例贯穿 REST 管理面与 WS 转化归因，
-	// 曝光落库与转化匹配读同一仓储；未注入 hub 时归因自动跳过。
+	// Customer-side recommendations (P2-0 RQ-5): a single module instance across the REST management surface and WS conversion attribution,
+	// impression persistence and conversion matching read the same repository; attribution auto-skips without a hub.
 	suggestionModule := suggestionapp.NewService(suggestioninfra.NewGormRepository(rt.DB))
 	rt.SuggestionService = suggestiondelivery.NewHandlerServiceAdapter(suggestionModule)
 	if state.wsHub != nil {
@@ -562,34 +562,34 @@ func wireOperationalServices(rt *Runtime, state *runtimeAssemblyState) {
 		SLA:          slaService,
 		Satisfaction: satisfactionService,
 	}).AttachBusinessMetrics(rt.BusinessMetrics)
-	// 工单可靠事件 outbox（工单行、初始状态记录与事件行同事务提交）：
-	// repo 与 dispatcher 供 worker 领取投递；repo 同时注入 create 路径。
+	// Ticket reliable event outbox (ticket row, initial status record and event row commit in one transaction):
+	// repo and dispatcher for workers to claim and deliver; the repo is also injected into the create path.
 	rt.ticketOutbox = ticketoutbox.NewGormRepository(rt.DB)
 	rt.ticketOutboxBus = ticketoutbox.NewBusDispatcher(rt.Bus)
 	rt.TicketHandlerService = ticketHandler
 	rt.TicketReaderService = ticketdelivery.NewReaderServiceAdapter(rt.DB)
-	// 访客工单（M3 §10 #4）：与管理面 ticket 装配同源复用（同一 adapter 实现
-	// VisitorTicketService 窄接口），路由挂 /api/v1 免认证链。
+	// Visitor tickets (M3 §10 #4): same-source reuse with the management ticket assembly (the same adapter implements
+	// the VisitorTicketService narrow interface), routes on the /api/v1 unauthenticated chain.
 	rt.VisitorTicketService = ticketHandler
 
-	// 推送注册（M3 §10 #5）：免认证访客端点写入口（编排校验 + 幂等落库），
-	// 路由挂 /api/v1 免认证链；下发侧消费按 session 查最新 token（凭证到位后接线）。
+	// Push registration (M3 §10 #5): unauthenticated visitor endpoint write entry (orchestration validation + idempotent persistence),
+	// routes on the /api/v1 unauthenticated chain; the delivery side consumes the latest token per session (wired when credentials are in place).
 	rt.PushRegistrationService = pushdelivery.NewPushRegistrationAdapter(rt.DB)
 
-	// 出站 Webhook：订阅 bus 事件入队（同步、只落库），投递与重试全部走后台 worker。
+	// Outbound webhooks: bus events are subscribed and enqueued (synchronous, persistence only); delivery and retries all go through the background worker.
 	webhookService := webhookapp.NewService(webhookinfra.NewGormRepository(rt.DB), rt.Logger)
 	webhookService.SetDeliverer(webhookinfra.NewHTTPDeliverer())
 	webhookdelivery.NewEventBusSubscriber(webhookService).Register(rt.Bus)
-	// automation call_webhook 动作复用同一投递器（单次投递 + 审计行）。
+	// The automation call_webhook action reuses the same deliverer (single delivery + audit row).
 	autoModule.SetWebhookDispatcher(webhookdelivery.NewAutomationWebhookDispatcher(webhookService))
 	rt.webhookService = webhookService
 	rt.WebhookHandlerService = webhookdelivery.NewHandlerServiceAdapter(webhookService)
 
-	// 开放平台：API Key 签发/吊销管理（X-API-Key 认证分支在 AuthMiddleware 内）。
+	// Open platform: API Key issuance/revocation management (the X-API-Key auth branch lives in AuthMiddleware).
 	apiKeyModule := apikeyapp.NewService(apikeyinfra.NewGormRepository(rt.DB))
 	rt.APIKeyService = apikeydelivery.NewHandlerServiceAdapter(apiKeyModule)
 
-	// 质检：规则 + 可选 LLM 打分，扫描走后台 worker（quality.enabled 才装配）。
+	// Quality: rules + optional LLM scoring, scanning through the background worker (assembled only when quality.enabled).
 	rt.qualityService = rt.buildQualityService()
 	if rt.qualityService != nil {
 		rt.QualityHandlerService = qualitydelivery.NewHandlerServiceAdapter(rt.qualityService)
@@ -610,7 +610,7 @@ func wireTransferRuntime(rt *Runtime, state *runtimeAssemblyState) {
 		DispatchBatchSize: rt.Config.Routing.DispatchBatchSize,
 		ClaimLeaseSeconds: rt.Config.Routing.ClaimLeaseSeconds,
 	}).
-		// B2-1：转接链路接同一打分引擎，分配审计落 routing_assignments。
+		// B2-1: the transfer path uses the same scoring engine; assignment audits land in routing_assignments.
 		WithScorer(routingapp.NewDefaultScorer(routingapp.WeightSet{}))
 	rt.TransferHandlerService = transferService
 	rt.transferHandler = transferService

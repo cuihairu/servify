@@ -16,7 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// outboundSeen 环形去重：bus 重复投递（redis 重连重读等）不重复发邮件。
+// outboundSeen ring dedup: repeated bus deliveries (redis reconnect rereads etc.) do not send duplicate emails.
 type outboundSeen struct {
 	mu   sync.Mutex
 	ids  map[string]struct{}
@@ -49,14 +49,14 @@ func (s *outboundSeen) seenBefore(id string) bool {
 	return false
 }
 
-// ChannelOutboundDispatcher 把坐席回复按会话渠道出站：订阅
-// conversation.message_received，sender=agent 且会话来自 email 渠道时经
-// email 适配器回发访客邮箱。AI 回复本期不外发（AI 首答仅 web，防重复触达）。
+// ChannelOutboundDispatcher sends agent replies out via the session's channel: subscribes to
+// conversation.message_received; when sender=agent and the session came from the email channel, sends back
+// to the visitor's mailbox via the email adapter. AI replies are not sent out this phase (AI first answer is web only, preventing double contact).
 //
-// bus 的 handler 在发布方 goroutine 内同步执行，而 SMTP 投递可达秒级，
-// 因此真实发送放到独立 goroutine（失败仅记日志，不阻塞消息主链路）。
-// payload 获取双路径：inmemory bus 直接断言事件对象；redis bus 只透传
-// AggregateID，回查 messages 表取该会话最新一条坐席回复（webhook 同款）。
+// The bus handler runs synchronously inside the publisher's goroutine while SMTP delivery can take seconds,
+// so real sending goes to a separate goroutine (failures only log; the message main path is not blocked).
+// Payload has two paths: the inmemory bus asserts the event object directly; the redis bus only passes
+// AggregateID, and the messages table is queried for that session's latest agent reply (same as the webhook).
 type ChannelOutboundDispatcher struct {
 	db     *gorm.DB
 	email  *emaildelivery.Adapter
@@ -71,7 +71,7 @@ func NewChannelOutboundDispatcher(db *gorm.DB, email *emaildelivery.Adapter, log
 	return &ChannelOutboundDispatcher{db: db, email: email, logger: logger, seen: newOutboundSeen(4096)}
 }
 
-// Register 订阅会话消息事件；db/email 未就绪时为无操作。
+// Register subscribes to session message events; no-op when db/email are not ready.
 func (d *ChannelOutboundDispatcher) Register(bus eventbus.Bus) {
 	if bus == nil || d == nil || d.db == nil || d.email == nil {
 		return
@@ -94,7 +94,7 @@ func (d *ChannelOutboundDispatcher) dispatch(ctx context.Context, evt eventbus.E
 
 	var session models.Session
 	if err := d.db.WithContext(ctx).First(&session, "id = ?", conversationID).Error; err != nil {
-		return // 会话不存在/已删：不出站
+		return // session missing/deleted: no outbound
 	}
 	if !strings.EqualFold(strings.TrimSpace(session.Platform), "email") {
 		return
@@ -118,14 +118,14 @@ func (d *ChannelOutboundDispatcher) dispatch(ctx context.Context, evt eventbus.E
 		TargetID:       recipient,
 		Kind:           channel.EventKindMessage,
 		Payload: map[string]interface{}{
-			// Message-ID 未落库无法 threading，主题固定（不引用前序邮件）
-			"subject": fmt.Sprintf("客服会话 #%s 的新回复", session.ID),
+			// Message-ID is not persisted so threading is impossible; the subject is fixed (no reference to prior mail)
+			"subject": fmt.Sprintf("New reply in service session #%s", session.ID),
 			"text":    msg.Content,
 		},
 		OccurredAt: msg.CreatedAt,
 	}
 
-	// 异步发送：不阻塞坐席回复的同步链路
+	// Async send: does not block the synchronous agent-reply path
 	go func() {
 		sendCtx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -135,8 +135,8 @@ func (d *ChannelOutboundDispatcher) dispatch(ctx context.Context, evt eventbus.E
 	}()
 }
 
-// resolveMessage 优先从事件对象取消息（inmemory bus 保真）；redis bus 只
-// 透传 AggregateID，回查该会话最新一条 agent 消息近似还原。
+// resolveMessage prefers taking the message from the event object (inmemory bus fidelity); the redis bus only
+// passes AggregateID, and that session's latest agent message is queried to approximate a restore.
 func (d *ChannelOutboundDispatcher) resolveMessage(evt eventbus.Event) (string, conversationapp.ConversationMessageDTO, bool) {
 	if convEvt, ok := evt.(conversationapp.ConversationEvent); ok {
 		if msg, ok := convEvt.Payload.(conversationapp.ConversationMessageDTO); ok {

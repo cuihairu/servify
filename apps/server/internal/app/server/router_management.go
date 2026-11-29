@@ -66,8 +66,8 @@ func registerManagementRoutes(r *gin.Engine, deps Dependencies) {
 
 	statisticsAPI := api.Group("/")
 	statisticsAPI.Use(middleware.RequireResourcePermission("statistics"))
-	// V1.0 收敛 B2-3：statistics 面收口进 analytics 模块（原顶层 handlers
-	// 的 statistics_*.go 已迁入 modules/analytics/delivery）。
+	// V1.0 convergence B2-3: the statistics surface is folded into the analytics module (the top-level handlers'
+	// statistics_*.go have moved into modules/analytics/delivery).
 	analyticsdelivery.RegisterStatisticsRoutes(statisticsAPI,
 		analyticsdelivery.NewStatisticsHandler(deps.StatisticsHandlerService, deps.Logger),
 		analyticsdelivery.NewStatisticsExportHandler(deps.StatisticsHandlerService, deps.SatisfactionService, deps.Logger))
@@ -108,7 +108,7 @@ func registerManagementRoutes(r *gin.Engine, deps Dependencies) {
 	qualityAPI.Use(middleware.RequireResourcePermission("quality"))
 	handlers.RegisterQualityRoutes(qualityAPI, handlers.NewQualityHandler(deps.QualityHandlerService))
 
-	// 开放平台：API Key 管理 + X-API-Key 只读会话面（service principal）。
+	// Open platform: API Key management + X-API-Key read-only session surface (service principal).
 	apiKeysAPI := api.Group("/")
 	apiKeysAPI.Use(middleware.RequireResourcePermission("api_keys"))
 	handlers.RegisterAPIKeyRoutes(apiKeysAPI, handlers.NewAPIKeyHandler(deps.APIKeyService))
@@ -121,11 +121,11 @@ func registerManagementRoutes(r *gin.Engine, deps Dependencies) {
 	auditAPI.Use(middleware.RequireResourcePermission("audit"))
 	handlers.RegisterAuditRoutes(auditAPI, handlers.NewAuditHandler(auditplatform.NewGormQueryService(deps.DB)))
 
-	// 聊天连接器运维面：脱敏观测（quarantine 泳道导出/列表 + 运行态快照）
-	// 与处置（quarantine dismiss + dead-letter 后 reload）。inbox 行本身按
-	// 契约即为无内容面，导出即脱敏产物；配置写入面让安装映射与能力快照脱离
-	// 裸 SQL（写入后的组授权变更落在 /api 的全局审计中间件下）。
-	// 未装配的依赖返回 404 而非挂起。
+	// Chat connector ops surface: redacted observation (quarantine lane export/list + runtime snapshot)
+	// and disposition (quarantine dismiss + dead-letter reload). Inbox rows themselves are
+	// content-free by contract and export is a redacted artifact; the config write surface takes installation mappings and capability snapshots out of
+	// bare SQL (post-write group authorization changes land under /api's global audit middleware).
+	// Unassembled dependencies return 404 rather than hang.
 	chatConnectorsAPI := api.Group("/")
 	chatConnectorsAPI.Use(middleware.RequireResourcePermission("chat_connectors"))
 	var (

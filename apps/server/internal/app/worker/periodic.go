@@ -9,10 +9,10 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// periodicJob 统一后台 worker 的「jitter 初始延迟 → 首跑 → ticker 循环」
-// 执行模板，并为每轮 job 经 async.TrackJob 记录
-// worker_jobs_total{worker_name, outcome} 与 worker_job_duration_seconds
-// （job 级埋点，known-gaps 尾项接线）。
+// periodicJob unifies the background workers' "jitter initial delay → first run → ticker loop"
+// execution template, and records for each round via async.TrackJob
+// worker_jobs_total{worker_name, outcome} and worker_job_duration_seconds
+// (job-level instrumentation, the last known-gaps item wired).
 type periodicJob struct {
 	name     string
 	interval time.Duration
@@ -31,7 +31,7 @@ func newPeriodicJob(name string, interval time.Duration, logger *logrus.Logger, 
 	}
 }
 
-// loop 阻塞运行直至 ctx 取消（worker 侧由 go 起驱动）。
+// loop blocks until ctx is cancelled (the worker side drives it with go).
 func (p *periodicJob) loop(ctx context.Context) {
 	// Add initial jitter to stagger workers on restart.
 	initialDelay := jitter(p.interval, 0.1)
@@ -58,8 +58,8 @@ func (p *periodicJob) loop(ctx context.Context) {
 	}
 }
 
-// runOnce 执行单轮 job：TrackJob 记计数/时长/活跃 gauge，单轮失败只告警
-// 不终止循环（DB 抖动等下一轮重试）。
+// runOnce runs a single job round: TrackJob records count/duration/active gauge; a single-round failure only warns
+// and does not terminate the loop (DB jitter etc. retried next round).
 func (p *periodicJob) runOnce(ctx context.Context) {
 	err := async.TrackJob(p.name, p.metrics, func() error { return p.run(ctx) })
 	if err != nil && p.logger != nil {
@@ -67,9 +67,9 @@ func (p *periodicJob) runOnce(ctx context.Context) {
 	}
 }
 
-// jobMetricsAware 由需要 job 级埋点的 worker 实现；RegisterDefaultWorkers
-// 注册完成后统一注入共享 WorkerMetrics（同 ObservableWorker 包装一处收口），
-// 直构 worker（测试）不注入则 TrackJob 直通。
+// jobMetricsAware is implemented by workers that need job-level instrumentation; after RegisterDefaultWorkers
+// finishes registering, the shared WorkerMetrics is injected uniformly (same ObservableWorker wrapping, one place);
+// directly constructed workers (tests) get TrackJob passthrough when not injected.
 type jobMetricsAware interface {
 	setJobMetrics(*async.WorkerMetrics)
 }

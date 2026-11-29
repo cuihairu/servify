@@ -12,9 +12,9 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// AutomationTimerWorker 周期扫描到期的 delay 执行单并执行
-// （抢占由 CompleteTimer 的乐观翻转保证，多实例下恰好一次；
-// 失败不重试，只写 last_error 与 failed 审计）。
+// AutomationTimerWorker periodically scans expired delay execution orders and runs them
+// (preemption is guaranteed by CompleteTimer's optimistic flip: exactly once across instances;
+// failures are not retried, only last_error and the failed audit are written).
 type AutomationTimerWorker struct {
 	service  automationapp.TimerProcessor
 	interval time.Duration

@@ -79,13 +79,13 @@ type chatConversationIngestor interface {
 	IngestTextMessage(ctx context.Context, cmd conversationapp.IngestTextMessageCommand) (*conversationapp.ConversationMessageDTO, error)
 }
 
-// 编译期保证生产 conversation service 满足 bridge 依赖接口。
+// Compile-time guarantee that the production conversation service satisfies the bridge dependency interface.
 var _ chatConversationIngestor = (*conversationapp.Service)(nil)
 
-// ChatConversationID 归并键：sha256(tenant + "|" + workspace + "|" + platform +
-// "|" + conversationPlatformID) 前 16 个 hex 字符。输入全部来自存储的安装行
-// （不含 payload 字段），同一安装映射的会话跨重启稳定；scope 入键是因为
-// sessions.id 是主键——两个租户映射同一平台会话时必须是两条会话，不能撞主键。
+// ChatConversationID merge key: the first 16 hex chars of sha256(tenant + "|" + workspace + "|" + platform +
+// "|" + conversationPlatformID). Inputs all come from the stored installation row
+// (no payload fields), so sessions of the same installation mapping are stable across restarts; scope is in the key because
+// sessions.id is the primary key — when two tenants map the same platform session they must be two sessions and cannot collide on the primary key.
 func ChatConversationID(tenantID, workspaceID, platform, conversationPlatformID string) string {
 	sum := sha256.Sum256([]byte(tenantID + "|" + workspaceID + "|" + platform + "|" + conversationPlatformID))
 	return "chat-" + hex.EncodeToString(sum[:])[:16]

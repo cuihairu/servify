@@ -7,8 +7,8 @@ import (
 	satisfapp "servify/apps/server/internal/modules/satisfaction/application"
 )
 
-// surveyEmailMailer 将 email 渠道的 SMTP sender 适配为满意度模块的
-// SurveyMailer 窄接口（纯文本 RFC 5322 报文，复用 ComposeTextMessage 编码）。
+// surveyEmailMailer adapts the email channel's SMTP sender to the satisfaction module's
+// SurveyMailer narrow interface (plain-text RFC 5322 message, reusing ComposeTextMessage encoding).
 type surveyEmailMailer struct {
 	sender emailinfra.SMTPSender
 	from   string

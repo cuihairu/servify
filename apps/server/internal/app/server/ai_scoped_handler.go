@@ -23,7 +23,7 @@ type scopedAIHandlerService struct {
 	fallback      aidelivery.HandlerService
 	startup       aidelivery.RuntimeService
 	businessMeter *svcmetrics.BusinessMetrics
-	// answerStore 首答持久化（B3-1b §5.3）：REST 作答成功后落 ai_answers。
+	// answerStore first-answer persistence (B3-1b §5.3): after a REST answer succeeds, persist to ai_answers.
 	answerStore    aidelivery.AnswerStore
 	agentToolPorts aidelivery.AgentToolPorts
 
@@ -63,7 +63,7 @@ func (s *scopedAIHandlerService) ProcessQuery(ctx context.Context, query string,
 	service := s.buildService(ctx)
 	result, err := aidelivery.NewHandlerServiceAdapter(service).ProcessQuery(ctx, query, sessionID)
 	if err == nil {
-		// 首答持久化（B3-1b）：旁路落 ai_answers 并回填 answer_id，失败不阻塞。
+		// First-answer persistence (B3-1b): persist to ai_answers on the side and backfill answer_id; failure does not block.
 		if resp, ok := result.(*aidelivery.AIResponse); ok {
 			aidelivery.RecordResponse(ctx, s.answerStore, query, sessionID, resp)
 		}
@@ -113,8 +113,8 @@ func (s *scopedAIHandlerService) ResetCircuitBreaker() bool {
 	return s.fallback.ResetCircuitBreaker()
 }
 
-// WithSessionHistory 注入会话历史读取口（多轮上下文）。启动装配在
-// conversation service 构建完成后回填；nil 安全，链式风格与字段 setter 一致。
+// WithSessionHistory injects the session history read source (multi-turn context). Startup assembly backfills it
+// after the conversation service is built; nil safe, chained style consistent with field setters.
 func (s *scopedAIHandlerService) WithSessionHistory(loader aidelivery.SessionHistoryLoader) aidelivery.HandlerService {
 	if s == nil {
 		return s
@@ -127,9 +127,9 @@ func (s *scopedAIHandlerService) buildService(ctx context.Context) aidelivery.Ru
 	if s == nil {
 		return nil
 	}
-	// knowledge.provider=pgvector/local 是全局配置（自建知识库，复用主库
-	// 连接），请求级重建不认识它；与 BuildAIAssembly 的优先级一致——声明时
-	// 直接使用启动装配好的全局实例。
+	// knowledge.provider=pgvector/local is global config (self-built knowledge base, reusing the main
+	// DB connection); request-level rebuild does not know it; same priority as BuildAIAssembly — at declaration
+	// time, directly use the startup-assembled global instance.
 	if s.cfg != nil && isGlobalKnowledgeProvider(s.cfg.Knowledge.Provider) && s.startup != nil {
 		return s.applyRuntimeOverrides(s.startup)
 	}
@@ -143,8 +143,8 @@ func (s *scopedAIHandlerService) buildService(ctx context.Context) aidelivery.Ru
 	return s.applyRuntimeOverrides(runtimeServiceFromResolvedConfig(openAIConfig, difyConfig, ragFlowConfig, weKnoraConfig, s.aiConfig(), s.logger, s.businessMeter, s.historyLoader, s.agentToolPorts))
 }
 
-// aiConfig 返回全局 AI 配置段（provider 选型 + anthropic 参数族）；
-// nil cfg 安全（测试路径），退回零值 = openai 默认行为。
+// aiConfig returns the global AI config section (provider selection + anthropic parameter family);
+// nil cfg is safe (test path), falling back to the zero value = openai default behavior.
 func (s *scopedAIHandlerService) aiConfig() config.AIConfig {
 	if s == nil || s.cfg == nil {
 		return config.AIConfig{}
@@ -152,18 +152,18 @@ func (s *scopedAIHandlerService) aiConfig() config.AIConfig {
 	return s.cfg.AI
 }
 
-// runtimeServiceFromResolvedConfig 按解析后的租户/工作区配置重建编排服务。
-// 知识源选择与启动期 BuildAIAssembly 共用 selectKnowledgeSource 门面，但
-// checkHealth=false：请求级不做健康探测（不可达 BaseURL 也纯构造），运行期
-// 外部知识源故障由编排服务的 circuitBreaker 兜底。aiCfg 只取全局面
-// （provider 选型 + anthropic 参数 + 置信门），openai 参数面来自作用域解析
-// 结果；historyLoader 透传给编排服务做多轮上下文（nil = 单轮）。
+// runtimeServiceFromResolvedConfig rebuilds the orchestration service from the resolved tenant/workspace config.
+// Knowledge source selection shares the selectKnowledgeSource facade with startup-time BuildAIAssembly, but
+// checkHealth=false: request-level rebuild does no health probing (even an unreachable BaseURL is pure construction); at runtime
+// external knowledge source failures are handled by the orchestration service's circuitBreaker. aiCfg only takes the global
+// side (provider selection + anthropic parameters + confidence gate); the openai parameter surface comes from the scope resolution
+// result; historyLoader is passed through to the orchestration service for multi-turn context (nil = single turn).
 func runtimeServiceFromResolvedConfig(openAIConfig config.OpenAIConfig, difyConfig config.DifyConfig, ragFlowConfig config.RagFlowConfig, weKnoraConfig config.WeKnoraConfig, aiCfg config.AIConfig, logger *logrus.Logger, businessMeter *svcmetrics.BusinessMetrics, historyLoader aidelivery.SessionHistoryLoader, agentToolPorts aidelivery.AgentToolPorts) aidelivery.RuntimeService {
 	if logger == nil {
 		logger = logrus.StandardLogger()
 	}
-	// checkHealth=false 时选择链按契约不产生错误（错误路径全部位于健康检查内），
-	// 请求级重建不做健康探测，运行期故障由编排服务 circuitBreaker 兜底。
+	// With checkHealth=false the selection chain yields no error by contract (all error paths live inside health checks),
+	// request-level rebuild does no health probing; runtime failures are handled by the orchestration service's circuitBreaker.
 	source, _ := selectKnowledgeSource(ragFlowConfig, difyConfig, weKnoraConfig, knowledgeSourceOptions{
 		checkHealth: false,
 		logger:      logger,
@@ -175,16 +175,16 @@ func runtimeServiceFromResolvedConfig(openAIConfig config.OpenAIConfig, difyConf
 		OpenAI:    openAIConfig,
 		Anthropic: aiCfg.Anthropic,
 	}
-	// 选型经 config 层与启动装配双层 gate 后必为合法值；异常时退回
-	// openai 直连（与历史行为一致）而不是让请求级重建整体失败。
+	// The selection has passed both the config layer and startup assembly gates so it must be a legal value; on anomaly fall back to
+	// openai direct (consistent with historical behavior) instead of failing the whole request-level rebuild.
 	llmProvider, err := llmfactory.New(factoryCfg)
 	if err != nil {
 		logger.Warnf("scoped AI rebuild: %v; falling back to openai provider", err)
 		llmProvider = openai.NewProvider(openAIConfig.APIKey, openAIConfig.BaseURL)
 	}
 	model, temperature, maxTokens, timeoutMs := llmfactory.RuntimeParams(factoryCfg)
-	// AttachBusinessMetrics 把进程级业务指标挂上（nil 安全），AI 请求打点
-	// 见 OrchestratedEnhancedAIService.ProcessQueryEnhanced。
+	// AttachBusinessMetrics attaches process-level business metrics (nil safe); AI request metrics are
+	// recorded in OrchestratedEnhancedAIService.ProcessQueryEnhanced.
 	orchestrated := source.buildOrchestrated(baseAI, llmProvider, aidelivery.AIRuntimeParams{
 		Model:                      model,
 		Temperature:                temperature,

@@ -24,8 +24,8 @@ type scopedAIRuntimeService struct {
 	businessMeter  *svcmetrics.BusinessMetrics
 	historyLoader  aidelivery.SessionHistoryLoader
 	agentToolPorts aidelivery.AgentToolPorts
-	// answerStore 首答持久化（B3-1b §5.3）：WS 作答（单发与流式终帧）
-	// 成功后旁路落 ai_answers 并回填 answer_id。
+	// answerStore first-answer persistence (B3-1b §5.3): WS answers (single-shot and streaming final frame)
+	// persist to ai_answers on the side and backfill answer_id after success.
 	answerStore aidelivery.AnswerStore
 	db          *gorm.DB
 	routing     routingdelivery.RuntimeService
@@ -59,8 +59,8 @@ func NewScopedAIRuntimeService(cfg *config.Config, logger *logrus.Logger, db *go
 	}
 }
 
-// WithSessionHistory 注入会话历史读取口（多轮上下文）。启动装配在
-// conversation service 构建完成后回填；nil 安全，链式风格统一。
+// WithSessionHistory injects the session history read source (multi-turn context). Startup assembly backfills it
+// after the conversation service is built; nil safe, chained style unified.
 func (s *scopedAIRuntimeService) WithSessionHistory(loader aidelivery.SessionHistoryLoader) aidelivery.RuntimeService {
 	if s == nil {
 		return s
@@ -72,7 +72,7 @@ func (s *scopedAIRuntimeService) WithSessionHistory(loader aidelivery.SessionHis
 func (s *scopedAIRuntimeService) ProcessQuery(ctx context.Context, query string, sessionID string) (*aidelivery.AIResponse, error) {
 	resp, err := s.processQueryDefault(ctx, query, sessionID)
 	if err == nil {
-		// 首答持久化（B3-1b）：旁路落 ai_answers 并回填 answer_id。
+		// First-answer persistence (B3-1b): persist to ai_answers on the side and backfill answer_id.
 		aidelivery.RecordResponse(ctx, s.answerStore, query, sessionID, resp)
 	}
 	return resp, err
@@ -94,9 +94,9 @@ func (s *scopedAIRuntimeService) processQueryDefault(ctx context.Context, query 
 	return service.ProcessQuery(ctx, query, sessionID)
 }
 
-// ProcessQueryStream 流式首答透传：请求级重建的实例具备流式能力时委托；
-// 否则显式报错，由调用方（WS hub）回退非流式路径。nil 安全与其他方法同规。
-// 终末 Done 事件的完整首答经包装通道旁路落库（B3-1b）。
+// ProcessQueryStream streaming first-answer passthrough: delegates when the request-level rebuilt instance has streaming capability;
+// otherwise errors explicitly and the caller (WS hub) falls back to the non-streaming path. Nil safe, same rules as other methods.
+// The final Done event's complete first answer is persisted on the side through a wrapper channel (B3-1b).
 func (s *scopedAIRuntimeService) ProcessQueryStream(ctx context.Context, query string, sessionID string) (<-chan aidelivery.AIStreamEvent, error) {
 	if s == nil {
 		return nil, fmt.Errorf("ai streaming unavailable")
@@ -139,8 +139,8 @@ func (s *scopedAIRuntimeService) buildService(ctx context.Context) aidelivery.Ru
 	if s == nil {
 		return nil
 	}
-	// knowledge.provider=pgvector/local 是全局配置，请求级重建不认识它；与
-	// BuildAIAssembly 的优先级一致——声明时用启动装配的全局实例。
+	// knowledge.provider=pgvector/local is global config; request-level rebuild does not know it; same
+	// priority as BuildAIAssembly — at declaration time use the startup-assembled global instance.
 	if s.cfg != nil && isGlobalKnowledgeProvider(s.cfg.Knowledge.Provider) && s.fallback != nil {
 		return s.fallback
 	}
