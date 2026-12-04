@@ -1,10 +1,14 @@
-// quota_gate.go 租户级配额限流检查点（Phase 3，docs/design/tenant-quota-policy.md）：
-// HandlerService 装饰器，装配层包在翻译门面外（REST / 实时自动翻译 / 历史
-// 批量标注 / 语音通道统一过门）。租户从 ctx 认证信息提取（platformauth），
-// 无租户（内部/未认证路径）静默跳过；限额经 QuotaLimitSource 按租户解析
-// （system 默认 + 租户/工作区覆盖，docs/design/tenant-quota-policy.md §4）；
-// 计量存储为 Redis 固定窗（platform/quotameter，窗口锚点入键名），meter
-// 故障 fail-open——保护面不该反过来打死翻译主链路。
+// quota_gate.go is the tenant-level quota rate-limit checkpoint (Phase 3,
+// docs/design/tenant-quota-policy.md): a HandlerService decorator that the
+// assembly layer wraps outside the translation facade (REST / realtime auto-
+// translation / historical batch annotation / voice channels all pass the
+// gate). The tenant comes from the authenticated ctx (platformauth);
+// tenant-free (internal/unauthenticated paths) is silently skipped; limits
+// resolve per tenant via QuotaLimitSource (system default + tenant/workspace
+// overrides, docs/design/tenant-quota-policy.md §4). Accounting storage is a
+// Redis fixed window (platform/quotameter, window anchor inside the key), and
+// a meter fault fails open — the protection face must never kill the
+// translation main path.
 package delivery
 
 import (
@@ -16,13 +20,15 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// QuotaUnit 计量单位（与 config translation.quota.unit 对齐）。
+// QuotaUnit is the accounting unit (aligned with the
+// config translation.quota.unit setting).
 const (
 	QuotaUnitRequests = "requests"
 	QuotaUnitTokens   = "tokens"
 )
 
-// ParseQuotaUnit 校验计量单位字串（装配期 fail-fast 入口）。
+// ParseQuotaUnit validates the accounting unit string (fail-fast entry
+// point at assembly time).
 func ParseQuotaUnit(s string) (string, error) {
 	switch s {
 	case QuotaUnitRequests, QuotaUnitTokens:
@@ -32,24 +38,29 @@ func ParseQuotaUnit(s string) (string, error) {
 	}
 }
 
-// ErrTranslationQuotaExceeded 租户当前窗口配额耗尽（handler 映射 429）。
+// ErrTranslationQuotaExceeded: the tenant's current window quota is
+// exhausted (the handler maps 429).
 var ErrTranslationQuotaExceeded = errors.New("translation quota exceeded for tenant window")
 
 // ErrTranslationQuotaUsageUnavailable means the configured token budget cannot
 // safely meter a non-empty batch call, so the gate refuses it before execution.
 var ErrTranslationQuotaUsageUnavailable = errors.New("translation token quota cannot meter batch usage")
 
-// QuotaMeter 计量端口（quotameter.Meter 结构化满足；测试可 stub）。
+// QuotaMeter is the accounting port (quotameter.Meter satisfies it
+// structurally; tests can stub it).
 type QuotaMeter interface {
 	Usage(ctx context.Context, scope string) (int64, error)
 	Add(ctx context.Context, scope string, amount int64) (int64, error)
 }
 
-// QuotaLimitSource 运行时限额解析端口（装配层注入 configscope 解析：system
-// 默认 + 租户/工作区覆盖，租户身份取自 ctx）。nil 表示静态系统限额。
+// QuotaLimitSource is the runtime limit-resolution port (the assembly layer
+// injects configscope resolution: system default + tenant/workspace overrides,
+// with the tenant identity taken from the ctx). Nil means a static system
+// limit.
 type QuotaLimitSource func(ctx context.Context) int64
 
-// quotaGate 装饰任意 HandlerService：按 ctx 租户键控固定窗配额。
+// quotaGate decorates any HandlerService: a fixed-window quota keyed by the
+// ctx tenant.
 type quotaGate struct {
 	next     HandlerService
 	meter    QuotaMeter
@@ -59,12 +70,14 @@ type quotaGate struct {
 	limitSrc QuotaLimitSource
 }
 
-// 编译期确认实现端口。
+// Compile-time port satisfaction checks.
 var _ HandlerService = (*quotaGate)(nil)
 
-// NewQuotaGateWithLimitSource 装饰 next（unit/limit/window 由装配层校验后
-// 注入；limitSrc 为租户覆盖限额解析器，可为 nil 用静态 limit；logger 为
-// nil 时用标准 logger）。next 或 meter 为 nil 时不装饰（装配层跳过配额面）。
+// NewQuotaGateWithLimitSource decorates next (unit/limit/window are validated
+// by the assembly layer before injection; limitSrc is the tenant-override
+// resolver and may be nil to use the static limit; a nil logger uses the
+// standard logger). When next or meter is nil there is no decoration (the
+// assembly layer skips the quota face).
 func NewQuotaGateWithLimitSource(next HandlerService, meter QuotaMeter, limit int64, unit string, limitSrc QuotaLimitSource, logger *logrus.Logger) HandlerService {
 	if next == nil || meter == nil {
 		return next
@@ -75,13 +88,16 @@ func NewQuotaGateWithLimitSource(next HandlerService, meter QuotaMeter, limit in
 	return &quotaGate{next: next, meter: meter, limit: limit, unit: unit, logger: logger, limitSrc: limitSrc}
 }
 
-// NewQuotaGate 静态系统限额的便捷构造（无租户覆盖解析器）。
+// NewQuotaGate is the convenience constructor for a static system limit
+// (no tenant-override resolver).
 func NewQuotaGate(next HandlerService, meter QuotaMeter, limit int64, unit string, logger *logrus.Logger) HandlerService {
 	return NewQuotaGateWithLimitSource(next, meter, limit, unit, nil, logger)
 }
 
-// limitFor 解析当次调用限额：解析源返回 <=0 回落静态限额（覆盖未设置或
-// 解析失败均按系统默认把关，不因覆盖读取失败误拒服务）。
+// limitFor resolves this call's limit: a <=0 from the resolver falls back to
+// the static limit (unset overrides and resolution failures alike are guarded
+// by the system default, so a failed override read never mis-rejects
+// service).
 func (g *quotaGate) limitFor(ctx context.Context) int64 {
 	if g.limitSrc == nil {
 		return g.limit
@@ -92,14 +108,17 @@ func (g *quotaGate) limitFor(ctx context.Context) int64 {
 	return g.limit
 }
 
-// Translate 过门语义：
-//   - requests：先原子 +1 再比限（被拒调用也占窗——窗口耗尽后本就整窗
-//     429，计数保守无害，且免 check-then-act 竞态）；
-//   - tokens：先查已用量（≥limit 拒），成功后按 TokenUsage.TotalTokens
-//     记账（provider 未回传 usage 则不记）。这是软阈值而非硬预算：并发调用
-//     与当前调用本身的用量可能使累计值越过 limit。
+// Translate gating semantics:
+//   - requests: atomically +1 before comparing (a rejected call still occupies
+//     the window — once the window is exhausted the whole window 429s anyway,
+//     so conservative counting is harmless and avoids a check-then-act race);
+//   - tokens: check usage first (reject at ≥limit), then account by
+//     TokenUsage.TotalTokens on success (no accounting when the provider
+//     returns no usage). This is a soft threshold rather than a hard budget:
+//     concurrent calls plus this call's own usage may push the cumulative
+//     value past the limit.
 //
-// meter 出错一律 fail-open（放行 + Warn 日志）。
+// A meter error always fails open (pass + Warn log).
 func (g *quotaGate) Translate(ctx context.Context, cmd TranslateCommand) (TranslateResult, error) {
 	tenant := platformauth.TenantIDFromContext(ctx)
 	if tenant == "" {
@@ -135,9 +154,10 @@ func (g *quotaGate) Translate(ctx context.Context, cmd TranslateCommand) (Transl
 	return res, nil
 }
 
-// BatchTranslate 过门语义：requests 单位按一次调用 +1（计量的是 API 调用
-// 次数而非段数）；非空 tokens 批量调用因结果没有 TokenUsage 面而拒绝，避免
-// 绕过软阈值。空批量没有 provider 调用，可直接透传。
+// BatchTranslate gating semantics: the requests unit is +1 per call (API call
+// count is metered, not segment count); a non-empty tokens batch is rejected
+// because its result carries no TokenUsage surface, avoiding a soft-threshold
+// bypass. An empty batch makes no provider call and passes through directly.
 func (g *quotaGate) BatchTranslate(ctx context.Context, cmd BatchTranslateCommand) (BatchTranslateResult, error) {
 	tenant := platformauth.TenantIDFromContext(ctx)
 	if tenant == "" {

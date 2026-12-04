@@ -1,23 +1,28 @@
-// Package domain 持有翻译模块的持久化模型（pg 版本化迁移与 sqlite
-// AutoMigrate 双轨共用；pg 建表见 bootstrap/migrations/000015、角色维度
-// 见 000016）。
+// Package domain holds the translation module's persisted models (shared by
+// both the pg versioned migrations and the sqlite AutoMigrate tracks; the pg
+// tables live in bootstrap/migrations/000015 and the viewer-role dimension in
+// 000016).
 package domain
 
 import "time"
 
-// 翻译偏好的 viewer 角色：同一会话两个读向各自一条偏好——agent 角色是
-// 坐席读译文的目标语言（访客 → 坐席方向），visitor 角色是访客读译文的
-// 目标语言（坐席 → 访客方向）。
+// Viewer roles for translation preferences: each reading direction of a
+// session keeps its own preference row — the agent role is the target language
+// the agent reads translations in (visitor → agent direction); the visitor
+// role is the target language the visitor reads translations in (agent →
+// visitor direction).
 const (
 	ViewerRoleAgent   = "agent"
 	ViewerRoleVisitor = "visitor"
 )
 
-// TranslationLanguagePreference 会话翻译语言偏好
-// （docs/realtime-translation-design.md Phase 1）：(conversation_session_id,
-// viewer_role) 至多一行，target_lang 为该方向消息自动翻译的目标语言
-// （BCP-47 常用子集，小写规范化）。hub / 坐席发送口在消息落库后按该偏好
-// 异步翻译并广播 message-translated 帧。
+// TranslationLanguagePreference is the per-session translation language
+// preference (docs/realtime-translation-design.md Phase 1): at most one row
+// per (conversation_session_id, viewer_role); target_lang is the language
+// messages in that direction are auto-translated into (a common BCP-47
+// subset, lowercased). After a message is persisted, the hub / agent send
+// path translates asynchronously per this preference and broadcasts the
+// message-translated frame.
 type TranslationLanguagePreference struct {
 	ID                    uint      `gorm:"primaryKey" json:"id"`
 	TenantID              string    `gorm:"index:idx_translation_prefs_scope" json:"tenant_id"`

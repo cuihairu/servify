@@ -53,11 +53,11 @@ func TestEventBusSubscriber_ProjectsTimelineEvents(t *testing.T) {
 	}
 
 	created := byType[conversationapp.ConversationCreatedEventName]
-	if created.ConversationID != "conv-1" || created.ActorType != "system" || created.Summary != "会话创建" {
+	if created.ConversationID != "conv-1" || created.ActorType != "system" || created.Summary != "Conversation created" {
 		t.Errorf("created projection wrong: %+v", created)
 	}
 	assigned := byType[routingapp.RoutingAgentAssignedEventName]
-	if assigned.ConversationID != "conv-1" || assigned.ActorType != "routing" || assigned.Summary != "分配坐席" {
+	if assigned.ConversationID != "conv-1" || assigned.ActorType != "routing" || assigned.Summary != "Agent assigned" {
 		t.Errorf("assigned projection wrong: %+v", assigned)
 	}
 	transferred := byType[routingapp.RoutingTransferCompletedEventName]
@@ -65,11 +65,11 @@ func TestEventBusSubscriber_ProjectsTimelineEvents(t *testing.T) {
 		t.Errorf("transfer projection wrong: %+v", transferred)
 	}
 	ticketCreated := byType[ticketapp.TicketCreatedEventName]
-	if ticketCreated.ConversationID != "conv-1" || ticketCreated.Summary != "创建工单" {
+	if ticketCreated.ConversationID != "conv-1" || ticketCreated.Summary != "Ticket created" {
 		t.Errorf("ticket created projection wrong: %+v", ticketCreated)
 	}
 	ticketClosed := byType[ticketapp.TicketClosedEventName]
-	if ticketClosed.ConversationID != "conv-1" || ticketClosed.Summary != "关闭工单" || ticketClosed.ActorType != "system" {
+	if ticketClosed.ConversationID != "conv-1" || ticketClosed.Summary != "Ticket closed" || ticketClosed.ActorType != "system" {
 		t.Errorf("ticket closed projection wrong: %+v", ticketClosed)
 	}
 	if transferred.OccurredAt.IsZero() {
@@ -89,7 +89,7 @@ func TestEventBusSubscriber_TicketWithoutSessionSkipped(t *testing.T) {
 	repo := &fakeEventRepo{}
 	NewEventBusSubscriber(repo).Register(bus)
 
-	// 无来源会话的工单（邮件建单等）不投影进 Timeline。
+	// Tickets without a source conversation (email-created, etc.) are not projected into the Timeline.
 	_ = bus.Publish(context.Background(), ticketapp.NewTicketEvent(
 		context.Background(), ticketapp.TicketCreatedEventName, ticketapp.TicketDTO{ID: 9}))
 
@@ -104,7 +104,7 @@ func TestEventBusSubscriber_SkipsUnknownAggregatePrefix(t *testing.T) {
 	NewEventBusSubscriber(repo).Register(bus)
 
 	ctx := context.Background()
-	// ticket:* / 空聚合 ID 事件应被跳过（B1-2 才接入 ticket 投影）。
+	// ticket:* / empty-aggregate-ID events must be skipped (ticket projections arrived in B1-2).
 	event := routingapp.NewRoutingEvent(context.Background(), routingapp.RoutingAgentAssignedEventName, "conv-9", nil)
 	event.EventAggregateID = ""
 	_ = bus.Publish(ctx, event)
@@ -115,7 +115,7 @@ func TestEventBusSubscriber_SkipsUnknownAggregatePrefix(t *testing.T) {
 }
 
 func TestEventBusSubscriber_IgnoresNilBus(t *testing.T) {
-	// nil bus 注册不 panic（装配早期路径防御）。
+	// Registering on a nil bus must not panic (early assembly path guard).
 	NewEventBusSubscriber(&fakeEventRepo{}).Register(nil)
 }
 
@@ -136,7 +136,7 @@ func TestTrimAggregatePrefix(t *testing.T) {
 }
 
 func TestSubscriberRegistrationsTimelineAssertion(t *testing.T) {
-	// 防回归：三笔注册的 EventType 必须与事件名一致，Timeline 展示按 EventType 分组。
+	// Regression guard: registered EventTypes must equal the event names; the Timeline display groups by EventType.
 	bus := eventbus.NewInMemoryBus()
 	repo := &fakeEventRepo{}
 	NewEventBusSubscriber(repo).Register(bus)

@@ -250,12 +250,12 @@ func TestWorkspaceAcceptanceScriptWritesEvidence(t *testing.T) {
 					Role:   "agent",
 				}}
 				sess.Status = "transferred"
-				ingestMessage(sessionID, "system", "会话已转派给客服")
+				ingestMessage(sessionID, "system", "Session transferred to agent")
 				_, _ = w.Write(mustJSON(t, ginH("message", "Conversation transferred successfully", "data", sess)))
 			case rest == "close" && r.Method == http.MethodPost:
 				sess.Status = "closed"
 				sess.EndedAt = "2026-01-01T01:00:00Z"
-				ingestMessage(sessionID, "system", "会话已结束")
+				ingestMessage(sessionID, "system", "Session ended")
 				_, _ = w.Write(mustJSON(t, ginH("message", "Conversation closed successfully", "data", sess)))
 			default:
 				http.NotFound(w, r)

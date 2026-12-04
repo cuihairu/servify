@@ -8,26 +8,29 @@ import (
 	"servify/apps/server/internal/platform/llm"
 )
 
-// HandlerServiceAdapter 把 translation application 包成 HandlerService。
+// HandlerServiceAdapter wraps the translation application as a HandlerService.
 type HandlerServiceAdapter struct {
 	service *translationapp.Service
 }
 
-// 编译期确认实现端口。
+// Compile-time port satisfaction checks.
 var _ HandlerService = (*HandlerServiceAdapter)(nil)
 
-// NewHandlerService 从应用服务构造契约实现。
+// NewHandlerService builds the contract implementation from the application
+// service.
 func NewHandlerService(service *translationapp.Service) *HandlerServiceAdapter {
 	return &HandlerServiceAdapter{service: service}
 }
 
-// NewTranslationHandlerService 一步装配：LLM provider + 出站参数 → 契约实现
-// （runtime 装配用；llm 为 nil 时端点降级 503 而非启动失败）。
+// NewTranslationHandlerService assembles in one step: LLM provider + outbound
+// parameters → contract implementation (for runtime assembly; a nil llm
+// degrades the endpoint to 503 instead of failing startup).
 func NewTranslationHandlerService(llm llm.LLMProvider, params RuntimeParams) *HandlerServiceAdapter {
 	return NewHandlerService(translationapp.NewService(llm, params))
 }
 
-// Translate 透传应用服务；nil 适配器按未配置降级（503 语义）。
+// Translate passes through to the application service; a nil adapter
+// degrades as not-configured (503 semantics).
 func (a *HandlerServiceAdapter) Translate(ctx context.Context, cmd TranslateCommand) (TranslateResult, error) {
 	if a == nil || a.service == nil {
 		return TranslateResult{}, ErrTranslationUnavailable
@@ -35,7 +38,8 @@ func (a *HandlerServiceAdapter) Translate(ctx context.Context, cmd TranslateComm
 	return a.service.Translate(ctx, cmd)
 }
 
-// BatchTranslate 批量透传应用服务；nil 适配器同 Translate 降级口径。
+// BatchTranslate passes the batch through to the application service; a nil
+// adapter degrades the same way as Translate.
 func (a *HandlerServiceAdapter) BatchTranslate(ctx context.Context, cmd BatchTranslateCommand) (BatchTranslateResult, error) {
 	if a == nil || a.service == nil {
 		return BatchTranslateResult{}, ErrTranslationUnavailable

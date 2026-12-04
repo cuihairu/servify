@@ -7,41 +7,51 @@ import (
 	translationapp "servify/apps/server/internal/modules/translation/application"
 )
 
-// 语音翻译通道契约（Phase 2 刀二b-2，docs/realtime-translation-design.md
-// §1.2 分发半边）：平台 voice hub 按连接消费 StartAudioStream，管线产出经
-// VoiceStreamSink 回流广播。类型别名让平台层只依赖 delivery 契约面，
-// 不反向依赖模块应用层。
+// Voice translation channel contract (Phase 2 cut 2b-2,
+// docs/realtime-translation-design.md §1.2 distribution half): the platform
+// voice hub consumes StartAudioStream per connection and pipeline outputs
+// broadcast back through VoiceStreamSink. Type aliases keep the platform
+// layer dependent only on the delivery contract face, never back on the
+// module application layer.
 
-// 说话方角色（voice 通道握手 speaker 参数；决定偏好读向：visitor 说话
-// 消费 agent 读向——对方坐席读什么语言，反之亦然）。
+// Speaker role (the voice channel handshake's speaker parameter; decides the
+// preference reading direction: a speaking visitor consumes the agent
+// direction — what language the other side's agent reads — and vice versa).
 const (
 	VoiceSpeakerVisitor = "visitor"
 	VoiceSpeakerAgent   = "agent"
 )
 
-// ErrVoiceChannelInactive 会话未设置目标语言偏好：语音通道对该会话不启用
-// （hub 侧发 voice-error{disabled} 后收线，客户端可引导先设偏好）。
+// ErrVoiceChannelInactive: the conversation has no target-language preference
+// so the voice channel stays disabled for it (the hub sends
+// voice-error{disabled} and hangs up; the client can guide setting a
+// preference first).
 var ErrVoiceChannelInactive = errors.New("translation voice channel is not enabled for this session")
 
-// VoiceAudioStream 一条语音上行流：喂原始音频分片（pcm16 24kHz 单声道，
-// 与 ASR provider 协议面对齐）+ 收尾。Feed 返回错误即会话破损（上游断流/
-// 会话收尾），调用方应停止喂入并收线。
+// VoiceAudioStream is one voice uplink: feed raw audio chunks (pcm16 24kHz
+// mono, aligned with the ASR provider protocol face) + wrap up. An error from
+// Feed means the session broke (upstream stall / session wrap-up); callers
+// should stop feeding and hang up.
 type VoiceAudioStream interface {
 	Feed(chunk []byte) error
 	Close() error
 }
 
-// VoiceStreamSink 管线产出回流面（translationapp.VoiceSink 的契约别名）。
+// VoiceStreamSink is the pipeline output back-flow face (a contract alias of
+// translationapp.VoiceSink).
 type VoiceStreamSink = translationapp.VoiceSink
 
-// VoiceCaption 字幕产出载荷（translationapp.VoiceCaption 的契约别名，
-// 平台层经 delivery 消费，不反向依赖应用层）。
+// VoiceCaption is the caption output payload (a contract alias of
+// translationapp.VoiceCaption; the platform layer consumes it through
+// delivery, never back on the application layer).
 type VoiceCaption = translationapp.VoiceCaption
 
-// VoiceStreamStarter 语音翻译通道门面（平台 voice hub 注入点）：为会话的
-// 某说话方建立"ASR 流式识别 → 分句 → 逐句翻译 → TTS"管线。未配置（AI
-// 面缺失）返回 ErrTranslationUnavailable；会话无偏好返回
-// ErrVoiceChannelInactive；ASR 建联失败原样上抛。
+// VoiceStreamStarter is the voice translation channel facade (the platform
+// voice hub's injection point): builds an "ASR streaming recognition →
+// sentence segmentation → per-sentence translation → TTS" pipeline for a
+// conversation's speaker. Not configured (missing AI face) returns
+// ErrTranslationUnavailable; no conversation preference returns
+// ErrVoiceChannelInactive; ASR connection failures propagate as-is.
 type VoiceStreamStarter interface {
 	StartAudioStream(ctx context.Context, sessionID, speaker string, sink VoiceStreamSink) (VoiceAudioStream, error)
 }

@@ -33,11 +33,13 @@ type IngestSystemEventCommand struct {
 	Metadata       map[string]string
 }
 
-// CloseOptions 控制会话关闭行为。
+// CloseOptions controls conversation close behavior.
 type CloseOptions struct {
-	// AllowOpenTickets 为 true 时跳过未结工单拦截——「明确降级」通道
-	// （v1-convergence-plan §7.1：关闭时未完结工作必须要求先建单或明确降级）。
-	// false 且存在未完结工单时关闭被拒绝（ErrOpenTicketsRemain）。
+	// AllowOpenTickets skips the open-ticket interception when true — the
+	// "explicit downgrade" channel (v1-convergence-plan §7.1: unfinished work
+	// at close time must either require tickets first or an explicit
+	// downgrade). When false and unfinished tickets exist, closing is rejected
+	// (ErrOpenTicketsRemain).
 	AllowOpenTickets bool
 }
 

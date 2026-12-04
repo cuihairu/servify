@@ -7,8 +7,9 @@ import (
 	"servify/apps/server/internal/platform/llm"
 )
 
-// 翻译应用层错误（delivery 侧映射 HTTP 状态；provider 故障原样上抛由
-// handler 按 502/504 处理）。
+// Translation application-layer errors (the delivery side maps them to HTTP
+// statuses; provider faults propagate as-is for the handler to treat as
+// 502/504).
 var (
 	ErrTranslationTextRequired   = errors.New("translation text is required")
 	ErrTranslationTextTooLong    = fmt.Errorf("translation text exceeds %d characters", MaxTextRunes)
@@ -18,14 +19,18 @@ var (
 	ErrTranslationEmptyOutput    = errors.New("translation model returned empty content")
 )
 
-// 输入上限：单条聊天消息翻译的合理上界（约 4000 字符），超出按 400 拒绝——
-// 长文本应走批处理/文档翻译（后续阶段），不该占实时链路预算。
+// Input cap: a reasonable upper bound for a single chat message translation
+// (about 4000 runes); beyond it reject with 400 — long texts belong to batch/
+// document translation (later phases) and should not consume the real-time
+// path budget.
 const MaxTextRunes = 4000
 
-// SourceLangAuto 表示源语言由模型自动检测（TranslateCommand.SourceLang 缺省值）。
+// SourceLangAuto means the source language is auto-detected by the model
+// (the TranslateCommand.SourceLang zero value).
 const SourceLangAuto = "auto"
 
-// RuntimeParams 与首答/Copilot 同源的出站模型参数（装配层从 llmfactory 注入）。
+// RuntimeParams holds the outbound model parameters shared with first-answer/
+// Copilot (injected by the assembly layer from llmfactory).
 type RuntimeParams struct {
 	Model       string
 	Temperature float64
@@ -33,13 +38,16 @@ type RuntimeParams struct {
 	TimeoutMs   int
 }
 
-// MaxContextRunes 逐句翻译的上下文尾窗上限（设计文档 §2.2：携带上一句
-// 原文+译文尾窗 ≤ 200 字符，控制时延与费用；超窗服务端截尾）。
+// MaxContextRunes caps the context tail window for per-sentence translation
+// (design doc §2.2: carry the previous sentence's source+translation tail
+// window ≤ 200 runes to control latency and cost; the server tail-truncates
+// past the window).
 const MaxContextRunes = 200
 
-// TranslateCommand 单条文本翻译指令。SourceLang 缺省 auto（自动检测）；
-// Context 为可选对话上文（语音逐句链路防割裂，Phase 2 刀二b），仅参与
-// 提示词、不参与输出。
+// TranslateCommand is the single-text translation command. SourceLang
+// defaults to auto (detect); Context is optional conversation context (keeps
+// the per-sentence voice pipeline coherent, Phase 2 cut 2b) that only feeds
+// the prompt, never the output.
 type TranslateCommand struct {
 	Text       string
 	SourceLang string
@@ -47,9 +55,10 @@ type TranslateCommand struct {
 	Context    string
 }
 
-// TranslateResult 翻译产出；Text 为可直接展示的译文。Provider/TokenUsage
-// 为可选计量面（§3.2 成本计量）：provider 未回传 usage 时为空，REST 响应
-// 中以 omitempty 保持既有形状可忽略。
+// TranslateResult is the translation output; Text is the display-ready
+// translation. Provider/TokenUsage are the optional metering face (§3.2 cost
+// accounting): empty when the provider returns no usage, and omitempty in the
+// REST response keeps the existing shape skippable.
 type TranslateResult struct {
 	Text       string          `json:"text"`
 	SourceLang string          `json:"source_lang"`

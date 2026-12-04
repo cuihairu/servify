@@ -5,28 +5,36 @@ import (
 	"unicode"
 )
 
-// Sentence 切出的完整句：Seq 为 ASR 说话轮序号（同轮切出的多句共享），
-// Text 为含结尾标点的原文字句。
+// Sentence is one complete segmented sentence: Seq is the ASR speech-turn
+// number (sentences segmented within one turn share it), and Text is the
+// source sentence including its trailing punctuation.
 type Sentence struct {
 	Seq  int64
 	Text string
 }
 
-// DefaultMaxSentenceRunes 单句长度上限（设计文档 §2.2：长度 ≥ 60 字切句，
-// 防长句霸屏与翻译超时）。
+// DefaultMaxSentenceRunes caps one sentence (design doc §2.2: split at ≥ 60
+// runes so long sentences neither flood the screen nor time out translation).
 const DefaultMaxSentenceRunes = 60
 
-// sentenceBoundaryPuncts 句界标点（§2.2 边界触发：。？！.?!?）。
+// sentenceBoundaryPuncts holds sentence-boundary punctuation (§2.2 boundary trigger: 。？！.?!?).
 const sentenceBoundaryPuncts = "。？！?!"
 
-// SentenceAssembler 分句器（设计文档 §2.2 双触发，先到先切）：
-//  1. 静音触发（主）：说话轮结束（Flush）把残余 buffer 切为一整句——
-//     VAD 尾点静音 ≥ 500ms 由 ASR provider 侧判定的 speech_end 驱动；
-//  2. 边界触发（辅）：句界标点即切；无标点且当前句长 ≥ 上限（默认 60 字）
-//     硬切。文本流按字符位置先到先切：同一位置标点与长度同时满足时标点优先。
+// SentenceAssembler is the sentence splitter (design doc §2.2 dual trigger,
+// first match wins):
+//  1. Silence trigger (primary): the end of a speech turn (Flush) segments the
+//     residual buffer into one whole sentence — driven by the speech_end that
+//     the ASR provider decides from ≥ 500ms of silence after the VAD tail;
+//  2. Boundary trigger (secondary): cut at sentence-boundary punctuation;
+//     with no punctuation, hard-cut once the current sentence reaches the
+//     length cap (default 60 runes). The text stream is scanned by character
+//     position, first match wins: when punctuation and length both match at
+//     the same position, punctuation wins.
 //
-// 同轮二次 final 按 seq 覆盖（provider 重发权威文本时不叠加）。partial 不进
-// 分句器（只驱动"正在说"），仅 final 进翻译队列。
+// A second final within the same turn overwrites by seq (no stacking when the
+// provider re-sends authoritative text). partials never enter the assembler
+// (they only drive the "speaking" caption); only finals enter the
+// translation queue.
 type SentenceAssembler struct {
 	maxRunes int
 	buffer   string
@@ -34,12 +42,13 @@ type SentenceAssembler struct {
 	hasBuf   bool
 }
 
-// NewSentenceAssembler 构造默认上限的分句器。
+// NewSentenceAssembler constructs the assembler with the default cap.
 func NewSentenceAssembler() *SentenceAssembler {
 	return &SentenceAssembler{maxRunes: DefaultMaxSentenceRunes}
 }
 
-// NewSentenceAssemblerWithLimit 以自定义单句上限构造（≤ 0 回落默认值）。
+// NewSentenceAssemblerWithLimit constructs with a custom per-sentence cap
+// (≤ 0 falls back to the default).
 func NewSentenceAssemblerWithLimit(maxRunes int) *SentenceAssembler {
 	if maxRunes <= 0 {
 		maxRunes = DefaultMaxSentenceRunes
@@ -47,21 +56,24 @@ func NewSentenceAssemblerWithLimit(maxRunes int) *SentenceAssembler {
 	return &SentenceAssembler{maxRunes: maxRunes}
 }
 
-// Feed 喂入一条 ASR final 文本，返回因本次喂入而切出的完整句。
-// 换轮（seq 变化）时先按静音语义收掉上一轮残余。
+// Feed ingests one ASR final text and returns the complete sentences cut by
+// this feed. On a turn change (seq changed) it first closes out the previous
+// turn's residue per the silence semantics.
 func (a *SentenceAssembler) Feed(seq int64, text string) []Sentence {
 	if a.hasBuf && seq != a.lastSeq {
-		// 防御性轮边界：上一轮没等 Flush 就来了新轮（provider 异常时序），
-		// 残余按完整句收掉，不与新轮内容混排。
+		// Defensive turn boundary: a new turn arrived without waiting for Flush
+		// (provider anomaly ordering); close the residue as a complete sentence
+		// instead of mixing it with the new turn.
 		return append(a.flushLocked(), a.cut(seq, text)...)
 	}
-	a.buffer = text // 同 seq 二次 final：覆盖，不追加
+	a.buffer = text // overwrite, do not append
 	a.lastSeq = seq
 	a.hasBuf = true
 	return a.cutReady(seq)
 }
 
-// Flush 说话轮结束（VAD 尾点）或会话收尾：残余 buffer 切为一整句。
+// Flush ends a speech turn (VAD tail) or wraps up the session: the residual
+// buffer is segmented into one whole sentence.
 func (a *SentenceAssembler) Flush() []Sentence {
 	return a.flushLocked()
 }
@@ -76,15 +88,18 @@ func (a *SentenceAssembler) flushLocked() []Sentence {
 	return out
 }
 
-// cutReady 对当前 buffer 反复施用双触发切句，直到余量既无句界标点
-// 也未达长度上限。
+// cutReady applies the dual-trigger segmentation to the current buffer
+// repeatedly, until the remainder has neither sentence-boundary punctuation
+// nor reached the length cap.
 func (a *SentenceAssembler) cutReady(seq int64) []Sentence {
 	return a.cut(seq, "")
 }
 
-// cut 以 newText 作为 buffer 新内容（"" = 保持现内容）执行切句扫描：
-// 沿字符位置单趟扫描，标点与长度上限先到者定切点；切出的空白片段丢弃，
-// 余量修剪前导空白（句子不以空格开头）。
+// cut scans using newText as the new buffer content ("" = keep the current
+// content): a single pass along character positions; punctuation and the
+// length cap, whichever comes first, set the cut point. Blank segments cut
+// out are discarded, and the remainder is trimmed of leading whitespace
+// (sentences do not start with a space).
 func (a *SentenceAssembler) cut(seq int64, newText string) []Sentence {
 	if newText != "" || !a.hasBuf {
 		a.buffer = strings.TrimLeftFunc(newText, unicode.IsSpace)
@@ -98,16 +113,16 @@ func (a *SentenceAssembler) cut(seq int64, newText string) []Sentence {
 		for i, r := range a.buffer {
 			runes++
 			if strings.ContainsRune(sentenceBoundaryPuncts, r) {
-				cutAt = i + len(string(r)) // 边界触发：标点处切句（含标点）
+				cutAt = i + len(string(r)) // boundary trigger: cut at the punctuation (including it)
 				break
 			}
 			if runes == a.maxRunes {
-				cutAt = i + len(string(r)) // 长度触发：未见标点，硬切
+				cutAt = i + len(string(r)) // length trigger: no punctuation seen, hard cut
 				break
 			}
 		}
 		if cutAt < 0 {
-			break // 余量既无标点也未满上限：留在 buffer 等 Flush/后续 final
+			break // remainder has neither punctuation nor a full cap: keep in the buffer awaiting Flush / a later final
 		}
 		piece := a.buffer[:cutAt]
 		a.buffer = strings.TrimLeftFunc(a.buffer[cutAt:], unicode.IsSpace)

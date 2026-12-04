@@ -39,7 +39,7 @@ func TestTranslateSuccess(t *testing.T) {
 	if len(req.Messages) != 2 {
 		t.Fatalf("want system+user messages, got %d", len(req.Messages))
 	}
-	if req.Messages[0].Role != "system" || !strings.Contains(req.Messages[0].Content, "翻译") {
+	if req.Messages[0].Role != "system" || !strings.Contains(req.Messages[0].Content, "Translate") {
 		t.Fatalf("unexpected system prompt: %+v", req.Messages[0])
 	}
 	if !strings.Contains(req.Messages[1].Content, "en") || !strings.Contains(req.Messages[1].Content, "请问订单什么时候发货？") {
@@ -62,7 +62,7 @@ func TestTranslateWithSourceLang(t *testing.T) {
 		t.Fatalf("langs not normalized: %+v", got)
 	}
 	userMsg := provider.RecordedRequests()[0].Messages[1].Content
-	if !strings.Contains(userMsg, "从 zh-cn 翻译成 en-us") {
+	if !strings.Contains(userMsg, "from zh-cn to en-us") {
 		t.Fatalf("source lang not in instruction: %s", userMsg)
 	}
 }
@@ -77,10 +77,10 @@ func TestTranslateContextCarriedInPrompt(t *testing.T) {
 		t.Fatalf("Translate() error = %v", err)
 	}
 	userMsg := provider.RecordedRequests()[0].Messages[1].Content
-	if !strings.Contains(userMsg, "对话上文") || !strings.Contains(userMsg, "上一句原文\n上一句译文") {
+	if !strings.Contains(userMsg, "Conversation context") || !strings.Contains(userMsg, "上一句原文\n上一句译文") {
 		t.Fatalf("context missing from prompt: %s", userMsg)
 	}
-	if !strings.Contains(userMsg, "仅帮助理解衔接") {
+	if !strings.Contains(userMsg, "only to help with continuity") {
 		t.Fatalf("context must be marked as non-output reference: %s", userMsg)
 	}
 }
@@ -113,7 +113,7 @@ func TestTranslateBlankContextOmitted(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Translate() error = %v", err)
 	}
-	if strings.Contains(provider.RecordedRequests()[0].Messages[1].Content, "对话上文") {
+	if strings.Contains(provider.RecordedRequests()[0].Messages[1].Content, "Conversation context") {
 		t.Fatalf("blank context must be omitted from prompt")
 	}
 }

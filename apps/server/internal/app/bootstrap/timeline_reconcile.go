@@ -30,7 +30,7 @@ SELECT
 	s.id,
 	'conversation.created',
 	'system',
-	'会话创建',
+	'Conversation created',
 	'',
 	s.started_at
 FROM sessions s

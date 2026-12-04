@@ -83,10 +83,13 @@ func (r *GormRepository) UpdateConversation(ctx context.Context, conversation *d
 	return applyConversationScope(r.db.WithContext(ctx).Model(&models.Session{}), ctx).Where("id = ?", conversation.ID).Updates(updates).Error
 }
 
-// TransferAgentAtomic 转接的原子分配更新：UPDATE 带 CAS 谓词（agent_id 仍
-// 等于预期值，nil 预期要求 IS NULL），命中才改 agent_id/status/updated_at。
-// 以 RowsAffected 判定命中——并发转接败者拿到 false 而非静默 last-write-wins。
-// 沿用请求作用域过滤（applyConversationScope），跨租户会话不可被转接。
+// TransferAgentAtomic is the atomic assignment update for transfers: the
+// UPDATE carries a CAS predicate (agent_id still equals the expected value; a
+// nil expectation requires IS NULL) and only a hit changes
+// agent_id/status/updated_at. A hit is judged via RowsAffected — the loser of
+// a concurrent transfer gets false instead of a silent last-write-wins.
+// Request scope filtering (applyConversationScope) still applies, so
+// cross-tenant conversations cannot be transferred.
 func (r *GormRepository) TransferAgentAtomic(ctx context.Context, conversationID string, expectedAgentID *uint, newAgentID uint, newStatus domain.ConversationStatus) (bool, error) {
 	q := applyConversationScope(r.db.WithContext(ctx).Model(&models.Session{}), ctx).
 		Where("id = ?", conversationID)
@@ -168,9 +171,12 @@ func (r *GormRepository) ListMessagesBefore(ctx context.Context, conversationID 
 	return out, nil
 }
 
-// ListMessagesAfter 按消息 ID 单调游标向后翻页（访客增量补拉 §10 #1）：
-// 自增主键序保证严格追加序（created_at 同秒多条会错序漏拉）；空游标从会话
-// 头开始；非数字游标契约性拒绝（客户端游标只能来自本端点/WS 消息 id）。
+// ListMessagesAfter paginates forward with a monotonic message-ID cursor
+// (visitor incremental catch-up §10 #1): the auto-increment primary key
+// guarantees strict append order (messages sharing a created_at second would
+// otherwise reorder and miss rows); an empty cursor starts at the
+// conversation head; a non-numeric cursor is rejected contractually (client
+// cursors may only come from this endpoint / WS message ids).
 func (r *GormRepository) ListMessagesAfter(ctx context.Context, conversationID string, afterMessageID string, limit int) ([]domain.ConversationMessage, error) {
 	if limit <= 0 {
 		limit = 50
@@ -199,10 +205,11 @@ func (r *GormRepository) ListMessagesAfter(ctx context.Context, conversationID s
 	return out, nil
 }
 
-// MarkVisitorRead 推进访客已读游标（§10 #3）：messageID 必须是该会话
-// 真实存在的消息（不存在或属于其他会话一律契约性拒绝），UPDATE 条件带
-// `visitor_read_message_id < ?` 保证游标只前进不后退（迟到乱序的已读
-// 上报不回退）。
+// MarkVisitorRead advances the visitor read cursor (§10 #3): messageID must
+// be a real message of this conversation (missing or belonging to another
+// conversation is rejected contractually); the UPDATE condition
+// `visitor_read_message_id < ?` guarantees the cursor only moves forward
+// (late, out-of-order read reports never regress it).
 func (r *GormRepository) MarkVisitorRead(ctx context.Context, conversationID string, messageID string) error {
 	var pivot models.Message
 	if err := r.db.WithContext(ctx).
@@ -219,10 +226,11 @@ func (r *GormRepository) MarkVisitorRead(ctx context.Context, conversationID str
 		UpdateColumn("visitor_read_message_id", pivot.ID).Error
 }
 
-// VisitorUnreadCount 返回访客未读数与当前已读游标（§10 #3）：口径与
-// SDK D7 客户端推导一致——只计 agent/system 来源且 ID 大于游标的消息
-// （客户上行与 AI 首答不计：前者是访客自己发的，后者在客户端即时流式
-// 渲染天然已读）。
+// VisitorUnreadCount returns the visitor unread count and the current read
+// cursor (§10 #3), matching the SDK D7 client derivation: only agent/system-
+// origin messages with IDs greater than the cursor count (customer uplink and
+// AI first answers don't: the former is the visitor's own message, the latter
+// streams and renders immediately on the client, hence already read).
 func (r *GormRepository) VisitorUnreadCount(ctx context.Context, conversationID string) (int64, string, error) {
 	var session models.Session
 	if err := r.db.WithContext(ctx).First(&session, "id = ?", conversationID).Error; err != nil {
@@ -239,7 +247,8 @@ func (r *GormRepository) VisitorUnreadCount(ctx context.Context, conversationID 
 	return count, strconv.FormatInt(session.VisitorReadMessageID, 10), nil
 }
 
-// ListSessions 开放 API 只读分页查询；沿用请求作用域（租户/工作区）过滤。
+// ListSessions is the open API's read-only paginated query; the request
+// scope (tenant/workspace) filter applies.
 func (r *GormRepository) ListSessions(ctx context.Context, query conversationapp.OpenSessionListQuery) ([]domain.Conversation, int64, error) {
 	if query.Page <= 0 {
 		query.Page = 1
@@ -419,10 +428,12 @@ func mapMessageModel(message domain.ConversationMessage) models.Message {
 	return model
 }
 
-// decodeMessageMetadata 解析 messages.metadata JSON 文本列为字符串键值；
-// 空串/坏 JSON 一律视为无 metadata（增强能力，静默降级）。译文缓存保留键
-// 的读改写走 application.MergeMessageTranslations，本函数只负责列到
-// 领域映射的通用往返。
+// decodeMessageMetadata parses the messages.metadata JSON text column into a
+// string map; empty string / malformed JSON always count as no metadata
+// (enhancement capability, silent degradation). Read-modify-write of the
+// translation cache retained key goes through
+// application.MergeMessageTranslations; this function only handles the
+// generic column↔domain round trip.
 func decodeMessageMetadata(raw string) map[string]string {
 	if raw == "" {
 		return nil
@@ -434,22 +445,27 @@ func decodeMessageMetadata(raw string) map[string]string {
 	return decoded
 }
 
-// encodeMessageMetadata 序列化字符串键值到 messages.metadata 列；空表
-// 落空串（不写 "{}"，列保持「无扩展」的朴素形态）。
+// encodeMessageMetadata serializes a string map into the messages.metadata
+// column; an empty map persists as an empty string (not "{}", keeping the
+// column in its plain no-extension form).
 func encodeMessageMetadata(meta map[string]string) string {
 	if len(meta) == 0 {
 		return ""
 	}
-	// map[string]string 无 channel/func/环形态，json.Marshal 恒不失败——
-	// 失败分支不可达，留空串兜底会让覆盖率恒缺一块，故不写死代码。
+	// map[string]string has no channel/func/cyclic forms, so json.Marshal
+	// never fails — the error branch is unreachable, and a dead empty-string
+	// fallback would leave a permanently missing coverage block, so no dead
+	// code is written.
 	encoded, _ := json.Marshal(meta)
 	return string(encoded)
 }
 
-// SaveMessageTranslations 逐条持久化历史译文到消息 metadata（保留键
-// 契约见 application/message_translations.go）：同语言键已存在保留旧值；
-// 非数字消息 ID、空语言、空译文契约性跳过；跨会话/已删除消息静默跳过
-// （历史加载主链路不受影响）；DB 错误上抛。
+// SaveMessageTranslations persists historical translations into message
+// metadata row by row (retained-key contract in
+// application/message_translations.go): existing language keys keep their old
+// value; non-numeric message IDs, empty languages, and empty translations are
+// skipped contractually; cross-conversation/deleted messages are skipped
+// silently (history loading stays unaffected); DB errors propagate.
 func (r *GormRepository) SaveMessageTranslations(ctx context.Context, entries []conversationapp.MessageTranslationEntry) error {
 	for _, entry := range entries {
 		id, err := strconv.ParseUint(strings.TrimSpace(entry.MessageID), 10, 64)
@@ -564,8 +580,9 @@ func hasExplicitAgentParticipant(items []domain.Participant) bool {
 	return false
 }
 
-// resolveMessageUserID 从消息解析所属用户。当前为存根（恒 0），
-// 包级 var seam 供测试注入非零值覆盖 mapMessageModel 的赋值分支。
+// resolveMessageUserID resolves the owning user from a message. Currently a
+// stub (always 0); the package-level var seam lets tests inject a non-zero
+// value to cover mapMessageModel's assignment branch.
 var resolveMessageUserID = func(message domain.ConversationMessage) uint {
 	return 0
 }

@@ -65,10 +65,11 @@ type ConversationMessage struct {
 	CreatedAt      time.Time
 }
 
-// ConversationEvent 是会话服务过程的事件流水（Service Timeline，V1.0
-// 收敛 B1，docs/v1-convergence-plan.md §3.1）：由事件总线上的
-// conversation.* / routing.* / ticket.* 事件投影写入，只读消费，
-// 不进入业务写路径。ActorType 取值：system | customer | agent | ai | routing。
+// ConversationEvent is the conversation's service-process event ledger
+// (Service Timeline, V1.0 convergence B1, docs/v1-convergence-plan.md §3.1):
+// written as a projection of conversation.* / routing.* / ticket.* events on
+// the event bus, consumed read-only, never entering business write paths.
+// ActorType values: system | customer | agent | ai | routing.
 type ConversationEvent struct {
 	ID             uint
 	EventID        string
@@ -77,7 +78,8 @@ type ConversationEvent struct {
 	ActorType      string
 	ActorID        string
 	Summary        string
-	// Payload 为事件原文的 JSON 存档，仅供排障/回放，Timeline 展示走
+	// Payload archives the original event as JSON for debugging/replay only;
+	// Timeline display uses
 	// EventType + Summary。
 	Payload    string
 	OccurredAt time.Time

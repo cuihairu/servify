@@ -10,11 +10,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// TimelineAdapter 是 Service Timeline 的只读 HTTP 面（V1.0 收敛 B1-2，
-// docs/v1-convergence-plan.md §3.1/W6）：GET /omni/sessions/:id/timeline，
-// 按 conversation_id 读 conversation_events 投影流水。事件由
-// EventBusSubscriber 投影写入，本适配器只读，不暴露 payload 原文
-// （排障走库，展示走 event_type + summary）。
+// TimelineAdapter is the read-only HTTP surface of the Service Timeline (V1.0
+// convergence B1-2, docs/v1-convergence-plan.md §3.1/W6): GET
+// /omni/sessions/:id/timeline reads the projected conversation_events ledger
+// by conversation_id. Events are written by the EventBusSubscriber projection;
+// this adapter is read-only and never exposes raw payloads (debugging goes
+// to the DB, display uses event_type + summary).
 type TimelineAdapter struct {
 	repo conversationapp.ConversationEventRepository
 }
@@ -23,7 +24,8 @@ func NewTimelineAdapter(repo conversationapp.ConversationEventRepository) *Timel
 	return &TimelineAdapter{repo: repo}
 }
 
-// TimelineEventDTO 单条服务过程事件；时间线展示字段，无内部载荷。
+// TimelineEventDTO is one service-process event: timeline display fields
+// only; no internal payload.
 type TimelineEventDTO struct {
 	EventType  string    `json:"event_type"`
 	ActorType  string    `json:"actor_type"`
@@ -32,7 +34,8 @@ type TimelineEventDTO struct {
 	OccurredAt time.Time `json:"occurred_at"`
 }
 
-// TimelineResponse 时间线响应：旧→新时序（展示即阅读顺序）。
+// TimelineResponse is the timeline response: oldest→newest order (display is
+// the reading order).
 type TimelineResponse struct {
 	ConversationID string             `json:"conversation_id"`
 	Items          []TimelineEventDTO `json:"items"`
@@ -44,7 +47,7 @@ const (
 	timelineMaxLimit     = 200
 )
 
-// HandleListTimeline 处理 GET /omni/sessions/:id/timeline。
+// HandleListTimeline serves GET /omni/sessions/:id/timeline.
 func (a *TimelineAdapter) HandleListTimeline(c *gin.Context) {
 	if a == nil || a.repo == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{
@@ -84,7 +87,7 @@ func (a *TimelineAdapter) HandleListTimeline(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load timeline"})
 		return
 	}
-	// 仓储按新→旧返回，时间线旧→新展示。
+	// The repository returns newest→oldest; the timeline displays oldest→newest.
 	items := make([]TimelineEventDTO, 0, len(events))
 	for i := len(events) - 1; i >= 0; i-- {
 		items = append(items, TimelineEventDTO{

@@ -11,9 +11,10 @@ import (
 	platformauth "servify/apps/server/internal/platform/auth"
 )
 
-// ConversationEventRepository 持久化会话服务过程事件流水（Service
-// Timeline，V1.0 收敛 B1，docs/v1-convergence-plan.md §3.1）：
-// 事件总线投影写入，业务模块不经仓储反向消费。
+// ConversationEventRepository persists the conversation's service-process
+// event ledger (Service Timeline, V1.0 convergence B1,
+// docs/v1-convergence-plan.md §3.1): written by the event bus projection;
+// business modules never consume it back through this repository.
 type ConversationEventRepository struct {
 	db *gorm.DB
 }
@@ -22,14 +23,16 @@ func NewConversationEventRepository(db *gorm.DB) *ConversationEventRepository {
 	return &ConversationEventRepository{db: db}
 }
 
-// Append 投影写入一条事件；tenant/workspace 从请求上下文带入
-// （与 conversation 主仓储写入口同口径）。
+// Append writes one projected event; tenant/workspace come from the request
+// context (same convention as the main conversation repository write
+// entry).
 func (r *ConversationEventRepository) Append(ctx context.Context, event domain.ConversationEvent) error {
 	model := toConversationEventModel(event)
 	applyConversationEventScopeFields(ctx, &model)
 	if err := r.db.WithContext(ctx).Create(&model).Error; err != nil {
-		// 同 event_id 重复投递（outbox 崩溃重发）幂等忽略：Timeline 不产生
-		// 重复行，消费者去重由事件唯一标识承担。
+		// Duplicate delivery with the same event_id (outbox crash redelivery) is
+		// ignored idempotently: the Timeline produces no duplicate rows; consumer
+		// dedup relies on the event's unique identifier.
 		if errors.Is(err, gorm.ErrDuplicatedKey) && model.EventID != nil && *model.EventID != "" {
 			return nil
 		}
@@ -38,7 +41,8 @@ func (r *ConversationEventRepository) Append(ctx context.Context, event domain.C
 	return nil
 }
 
-// ListByConversation 按会话返回事件流水（新→旧）。
+// ListByConversation returns the conversation's event ledger (newest
+// first).
 func (r *ConversationEventRepository) ListByConversation(ctx context.Context, conversationID string, limit, offset int) ([]domain.ConversationEvent, error) {
 	var records []models.ConversationEvent
 	db := r.db.WithContext(ctx).

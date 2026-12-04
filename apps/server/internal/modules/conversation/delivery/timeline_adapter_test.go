@@ -39,11 +39,11 @@ func newTimelineTestContext(t *testing.T, path string) (*gin.Context, *httptest.
 
 func TestTimelineAdapter_ReturnsChronologicalTimeline(t *testing.T) {
 	now := time.Now()
-	// 仓储口径：新→旧返回（与 GORM Order occurred_at DESC 一致）。
+	// Repository order: newest first (matching GORM Order occurred_at DESC).
 	repo := &scriptedTimelineRepo{events: []domain.ConversationEvent{
-		{EventType: "ticket.created", ActorType: "system", Summary: "创建工单", OccurredAt: now},
-		{EventType: "routing.agent_assigned", ActorType: "routing", Summary: "分配坐席", OccurredAt: now.Add(-time.Minute)},
-		{EventType: "conversation.created", ActorType: "system", Summary: "会话创建", OccurredAt: now.Add(-2 * time.Minute)},
+		{EventType: "ticket.created", ActorType: "system", Summary: "Ticket created", OccurredAt: now},
+		{EventType: "routing.agent_assigned", ActorType: "routing", Summary: "Agent assigned", OccurredAt: now.Add(-time.Minute)},
+		{EventType: "conversation.created", ActorType: "system", Summary: "Conversation created", OccurredAt: now.Add(-2 * time.Minute)},
 	}}
 	adapter := NewTimelineAdapter(repo)
 	ctx, recorder := newTimelineTestContext(t, "/api/v1/workspace/omni/sessions/conv-1/timeline")
@@ -60,11 +60,11 @@ func TestTimelineAdapter_ReturnsChronologicalTimeline(t *testing.T) {
 	if response.ConversationID != "conv-1" || response.Count != 3 {
 		t.Fatalf("unexpected response: %+v", response)
 	}
-	// 旧→新时序（展示即阅读顺序）。
+	// Oldest→newest order (display is the reading order).
 	if response.Items[0].EventType != "conversation.created" || response.Items[2].EventType != "ticket.created" {
 		t.Errorf("timeline should be oldest-first: %+v", response.Items)
 	}
-	if response.Items[0].Summary != "会话创建" || response.Items[1].ActorType != "routing" {
+	if response.Items[0].Summary != "Conversation created" || response.Items[1].ActorType != "routing" {
 		t.Errorf("projection fields missing: %+v", response.Items)
 	}
 	if repo.gotLimit != timelineDefaultLimit {

@@ -6,14 +6,15 @@ import (
 	translationapp "servify/apps/server/internal/modules/translation/application"
 )
 
-// preferenceHandlerServiceAdapter 把偏好应用服务适配为 handler 契约
-// （与 Translate 面的 HandlerServiceAdapter 同构：nil 安全——未装配时
-// 返回 ErrTranslationUnavailable，端点不注册由装配层保证）。
+// preferenceHandlerServiceAdapter adapts the preference application service
+// to the handler contract (structurally like the Translate face's
+// HandlerServiceAdapter: nil-safe — returns ErrTranslationUnavailable when not
+// assembled; the assembly layer guarantees the endpoint stays unregistered).
 type preferenceHandlerServiceAdapter struct {
 	inner *translationapp.PreferenceService
 }
 
-// NewPreferenceHandlerService 构造偏好交付适配器。
+// NewPreferenceHandlerService constructs the preference delivery adapter.
 func NewPreferenceHandlerService(inner *translationapp.PreferenceService) PreferenceHandlerService {
 	return &preferenceHandlerServiceAdapter{inner: inner}
 }

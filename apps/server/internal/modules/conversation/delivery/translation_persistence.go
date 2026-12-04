@@ -1,7 +1,11 @@
-// translation_persistence.go 历史译文持久化窄契约（docs/realtime-translation-
-// design.md §1.5「存储列与跨页缓存留后续刀」的收口面）：工作台历史标注把
-// 批量译文按语言键写入 messages.metadata，重翻页命中缓存即免 LLM 调用。
-// handlers 以窄接口消费，conversation app service 结构化满足（零适配）。
+// translation_persistence.go defines the narrow contract for historical
+// translation persistence (closing the "storage column and cross-page cache
+// deferred to a later cut" item of docs/realtime-translation-design.md
+// §1.5): the workspace's historical annotation writes batched translations
+// into messages.metadata by language key, so re-paginating a page hits the
+// cache and skips the LLM call. Handlers consume it through the narrow
+// interface; the conversation app service satisfies it structurally (zero
+// adaptation).
 package delivery
 
 import (
@@ -10,22 +14,27 @@ import (
 	"servify/apps/server/internal/modules/conversation/application"
 )
 
-// TranslationEntry = application.MessageTranslationEntry 的 delivery 面别名
-// （delivery 契约包不定义同形结构，handlers 只引 delivery 面类型）。
+// TranslationEntry is the delivery-side alias of
+// application.MessageTranslationEntry (the delivery contract package does not
+// define a same-shaped struct; handlers reference delivery-side types only).
 type TranslationEntry = application.MessageTranslationEntry
 
-// TranslationCacheKey = application.MessageTranslationsKey 的 delivery 面别名
-// （messages.metadata 里的保留键，值为按语言键的 JSON 串）。
+// TranslationCacheKey is the delivery-side alias of
+// application.MessageTranslationsKey (the retained key in messages.metadata,
+// whose value is a JSON string keyed by language).
 const TranslationCacheKey = application.MessageTranslationsKey
 
-// DecodeTranslationCache 解析 messages.metadata 保留键 translations 的按语言
-// 译文表；空串/坏 JSON 一律返回 nil（译文是增强能力，静默降级）。
+// DecodeTranslationCache parses the per-language translation map from the
+// messages.metadata retained key "translations"; empty string / malformed
+// JSON all return nil (translations are an enhancement and degrade
+// silently).
 func DecodeTranslationCache(raw string) map[string]string {
 	return application.DecodeMessageTranslations(raw)
 }
 
-// TranslationPersistence 会话消息译文持久化窄契约：入参为零条时实现
-// 须返回 nil（空批不触库）。
+// TranslationPersistence is the narrow contract for persisting conversation
+// message translations: with zero input entries an implementation must return
+// nil (an empty batch never touches the DB).
 type TranslationPersistence interface {
 	SaveTranslations(ctx context.Context, entries []TranslationEntry) error
 }

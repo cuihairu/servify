@@ -121,7 +121,7 @@ func (s *CommandService) UpdateTicket(ctx context.Context, ticketID uint, cmd Up
 	statusChanged := false
 	// reopened 是重开政策（todo 195）的审计口径：resolved → open 时状态
 	// 流水记 reopen_ticket（区别于普通 update_ticket）并发布 ticket.reopened
-	// （timeline 投影「重开工单」归入来源会话）。
+	// （timeline 投影 "Ticket reopened" 归入来源会话）。
 	reopened := false
 
 	if cmd.Title != nil {

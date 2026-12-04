@@ -11,34 +11,42 @@ import (
 	"servify/apps/server/internal/platform/tts"
 )
 
-// 逐句预算熔断上限（设计文档 §2.1/§3.2）：P50 预算 LLM ≤600ms、TTS ≤800ms，
-// 熔断给足裕量但远小于 provider 传输层 30s 兜底——挂死的上游把该句降级为
-// 仅字幕/仅原文，而不是把串行管线拖住 30s（后续句全部滞后）。
+// Per-sentence budget circuit-breaker limits (design doc §2.1/§3.2): the P50
+// budgets are LLM ≤600ms and TTS ≤800ms; the breaker allows ample headroom yet
+// stays far below the provider transport's 30s floor — a hung upstream
+// degrades that sentence to caption-only/source-only instead of stalling the
+// serial pipeline for 30s (and lagging every later sentence).
 const (
 	sentenceTranslateBudget = 5 * time.Second
 	sentenceSynthBudget     = 5 * time.Second
 )
 
-// 产出词表（VoiceObserver.OnSentenceOutcome 的 outcome 值，同时是
-// voice_translation_sentences_total 的 outcome 标签值）。
+// Outcome vocabulary (the outcome values of VoiceObserver.OnSentenceOutcome,
+// also the outcome label values of voice_translation_sentences_total).
 const (
-	VoiceOutcomeTranslated  = "translated"   // 字幕 + 音频
-	VoiceOutcomeCaptionOnly = "caption_only" // 译文仅字幕（synth 未配置/失败/超时）
-	VoiceOutcomeDegraded    = "degraded"     // 降级原文字幕（翻译失败/超时）
+	VoiceOutcomeTranslated  = "translated"   // caption + audio
+	VoiceOutcomeCaptionOnly = "caption_only" // translation caption only (synth missing/failed/timed out)
+	VoiceOutcomeDegraded    = "degraded"     // degraded source-caption (translation failed/timed out)
 )
 
-// VoiceObserver 逐句产出观测面（§3.2 成本计量落 rt.BusinessMetrics 既有
-// 口；装配层桥接，nil 安全）。管线串行调用，实现须非阻塞。
+// VoiceObserver is the per-sentence outcome observation face (§3.2 cost
+// accounting goes through the existing rt.BusinessMetrics entry; bridged by
+// the assembly layer, nil-safe). The pipeline calls it serially;
+// implementations must be non-blocking.
 type VoiceObserver interface {
-	// OnSentenceOutcome 每句产出一次（三种 outcome 见词表）。
+	// OnSentenceOutcome fires once per sentence (three outcomes, see the
+	// vocabulary).
 	OnSentenceOutcome(outcome string)
-	// OnTranslateTokens 逐句翻译的 token 消费；provider 未回传 usage 则不调。
+	// OnTranslateTokens reports per-sentence translation token usage; not
+	// called when the provider returns no usage.
 	OnTranslateTokens(provider string, usage llm.TokenUsage)
 }
 
-// VoiceCaption 一句语音的字幕产出（设计文档 §1.2 分发半边）。Seq 为管线
-// 侧单调递增句序（从 1 起）；Degraded 表示翻译失败按 §3.2 预算熔断降级，
-// Translated 即原文（客户端可按需标注"未翻译"）。
+// VoiceCaption is the caption output of one spoken sentence (design doc §1.2
+// distribution half). Seq is the pipeline-side monotonically increasing
+// sentence number (from 1); Degraded marks a translation failure degraded by
+// the §3.2 budget breaker, where Translated equals the source text (the client
+// may label it "untranslated" as needed).
 type VoiceCaption struct {
 	Seq        int64
 	Source     string
@@ -48,53 +56,67 @@ type VoiceCaption struct {
 	Degraded   bool
 }
 
-// VoiceSink 管线产出接口：delivery 层适配为 WS 下行帧（partial →
-// "正在说"字幕行；caption/audio → translation 帧族）或测试录制器。
-// 全部方法要求非阻塞（管线串行调用，重活由实现方自行异步）。
+// VoiceSink is the pipeline output interface: the delivery layer adapts it to
+// WS downlink frames (partial → the "speaking" caption line; caption/audio →
+// the translation frame family) or to a test recorder. Every method must be
+// non-blocking (the pipeline calls serially; implementations do heavy work on
+// their own async path).
 type VoiceSink interface {
-	// AudioFormat 本管线向 TTS 请求的合成格式（空 = provider 级默认）。
-	// 下发形态决定格式：纯 WS 帧面走默认（mp3），WebRTC 音轨消费方在线时
-	// 请求 wav（服务端解回 PCM16 喂轨）。管线逐句合成前调用，实现须非阻塞。
+	// AudioFormat is the synthesis format this pipeline requests from TTS
+	// (empty = provider-level default). The delivery form decides: a pure WS
+	// frame face uses the default (mp3); when a WebRTC audio-track consumer is
+	// online, wav is requested (the server decodes back to PCM16 to feed the
+	// track). Called before each per-sentence synthesis; implementations must
+	// be non-blocking.
 	AudioFormat() string
-	// OnSpeechStart ASR 检测到说话开始（turnSeq 为 ASR 轮次序号）。
+	// OnSpeechStart: ASR detected the start of speech (turnSeq is the ASR
+	// turn number).
 	OnSpeechStart(turnSeq int64)
-	// OnPartial 中间假设（只驱动"正在说"，不进翻译——§2.2 稳定化规则）。
+	// OnPartial carries interim hypotheses (drives only the "speaking" caption,
+	// never translation — §2.2 stabilization rules).
 	OnPartial(turnSeq int64, text string)
-	// OnCaption 一句完整产出（翻译成功或降级原文）。
+	// OnCaption is one complete sentence output (successful translation or
+	// degraded source text).
 	OnCaption(caption VoiceCaption)
-	// OnAudio 译文合成的音频（§1.2 客户端本地播放形态；合成失败则该句仅字幕）。
+	// OnAudio is the audio synthesized from the translation (§1.2 client-side
+	// local playback form; on synthesis failure the sentence stays caption-only).
 	OnAudio(capSeq int64, audio []byte, format string)
-	// OnError 非致命故障透出（逐句翻译/合成失败、ASR 会话破损）；管线不中断。
+	// OnError surfaces non-fatal faults (per-sentence translation/synthesis
+	// failures, a broken ASR session); the pipeline keeps running.
 	OnError(err error)
 }
 
-// SentenceTranslator 逐句翻译出站面（*Service 结构化满足；delivery 适配器
-// 传 HandlerService 门面，测试可注入替身）。
+// SentenceTranslator is the per-sentence translation outbound face (*Service
+// satisfies it structurally; the delivery adapter passes the HandlerService
+// facade; tests can inject stubs).
 type SentenceTranslator interface {
 	Translate(ctx context.Context, cmd TranslateCommand) (TranslateResult, error)
 }
 
-// VoicePipeline 每说话方一条的语音翻译管线（设计文档 §1.2：识别与翻译在
-// 服务端串联）：消费 ASR 事件流 → 分句（§2.2 双触发）→ 逐句翻译（携带
-// 上一句原文+译文尾窗防割裂）→ TTS 逐句合成。双向翻译 = 每说话方各一条，
-// 语言状态互不污染。
+// VoicePipeline is a per-speaker voice translation pipeline (design doc §1.2:
+// recognition and translation are chained server-side): consume the ASR event
+// stream → segment into sentences (§2.2 dual trigger) → translate per sentence
+// (carrying the previous sentence's source+translation tail window against
+// breaks) → per-sentence TTS synthesis. Bidirectional translation = one
+// pipeline per speaker, with no cross-contamination of language state.
 type VoicePipeline struct {
-	translate       SentenceTranslator // nil = 翻译不可用：全部句子降级原文
-	synth           tts.Synthesizer    // nil = 仅字幕形态
+	translate       SentenceTranslator // nil = translation unavailable: every sentence degrades to source
+	synth           tts.Synthesizer    // nil = caption-only form
 	sink            VoiceSink
-	obs             VoiceObserver // nil = 不计量
+	obs             VoiceObserver // nil = no metering
 	asm             *domain.SentenceAssembler
-	sourceLang      string // 说话方语言；空 = auto
-	targetLang      string // 读向语言（字幕与 TTS 的目标语言）
+	sourceLang      string // speaker's language; empty = auto
+	targetLang      string // reading-direction language (caption and TTS target)
 	translateBudget time.Duration
 	synthBudget     time.Duration
 
 	nextSeq     int64
-	contextTail string // 上一句原文+译文尾窗（≤ MaxContextRunes，§2.2）
+	contextTail string // previous sentence's source+translation tail window (≤ MaxContextRunes, §2.2)
 }
 
-// NewVoicePipeline 构造管线。translate/synth 均可为 nil（对应部署形态的
-// 降级面：仅原文字幕 / 仅字幕），sink 必填；obs 可为 nil（不计量）。
+// NewVoicePipeline constructs the pipeline. translate/synth may both be nil
+// (the degraded faces of the corresponding deployment forms: source-caption
+// only / caption only); sink is required; obs may be nil (no metering).
 func NewVoicePipeline(translate SentenceTranslator, synth tts.Synthesizer, sink VoiceSink, sourceLang, targetLang string, obs VoiceObserver) *VoicePipeline {
 	return &VoicePipeline{
 		translate:       translate,
@@ -109,9 +131,11 @@ func NewVoicePipeline(translate SentenceTranslator, synth tts.Synthesizer, sink 
 	}
 }
 
-// Run 消费 ASR 事件流直到通道关闭（正常收尾：残余 buffer Flush 后返回）
-// 或 ctx 结束（会话拆除：立即返回）。事件处理串行——逐句预算熔断以
-// 处理时延自然呈现，无需额外并发控制。
+// Run consumes the ASR event stream until the channel closes (normal
+// wrap-up: the residual buffer is flushed before returning) or ctx ends
+// (session teardown: return immediately). Event handling is serial — the
+// per-sentence budget breaker surfaces naturally as processing latency, so no
+// extra concurrency control is needed.
 func (p *VoicePipeline) Run(ctx context.Context, events <-chan asr.Event) {
 	for {
 		select {
@@ -146,16 +170,20 @@ func (p *VoicePipeline) handle(ctx context.Context, ev asr.Event) {
 	}
 }
 
-// flush ASR 会话结束的残余收尾（未触发 VAD 的尾部缓冲）。
+// flush wraps up the residual tail at the end of an ASR session (the tail
+// buffer that never triggered VAD).
 func (p *VoicePipeline) flush(ctx context.Context) {
 	for _, sentence := range p.asm.Flush() {
 		p.processSentence(ctx, sentence)
 	}
 }
 
-// processSentence 单句产出：翻译（失败/超预算降级原文）→ 字幕 → TTS（仅对
-// 翻译成功句合成；降级句不为对方播报听不懂的原声）。会话拆除中的在途句
-// （外层 ctx 已取消）不产出字幕也不计降级——那是收线，不是熔断。
+// processSentence produces one sentence: translate (failure/over-budget
+// degrades to source) → caption → TTS (synthesis only for successfully
+// translated sentences; degraded sentences don't broadcast unintelligible
+// source audio to the other side). An in-flight sentence during session
+// teardown (outer ctx already cancelled) produces neither a caption nor a
+// degradation count — that is teardown, not a breaker trip.
 func (p *VoicePipeline) processSentence(ctx context.Context, sentence domain.Sentence) {
 	p.nextSeq++
 	caption := VoiceCaption{
@@ -182,7 +210,7 @@ func (p *VoicePipeline) processSentence(ctx context.Context, sentence domain.Sen
 
 	if p.synth == nil {
 		p.observe(VoiceOutcomeCaptionOnly)
-		return // 仅字幕形态
+		return // caption-only form
 	}
 	sctx, cancel := context.WithTimeout(ctx, p.synthBudget)
 	defer cancel()
@@ -195,7 +223,8 @@ func (p *VoicePipeline) processSentence(ctx context.Context, sentence domain.Sen
 		if ctx.Err() != nil {
 			return
 		}
-		// §3.2 预算熔断降级：该句仅字幕，管线继续。
+		// §3.2 budget breaker degradation: this sentence stays caption-only and
+		// the pipeline continues.
 		p.sink.OnError(err)
 		p.observe(VoiceOutcomeCaptionOnly)
 		return
@@ -225,15 +254,17 @@ func (p *VoicePipeline) translateSentence(ctx context.Context, text string) (str
 	return res.Text, nil
 }
 
-// observe 单点计量出口（obs nil 安全）。
+// observe is the single metering exit (nil-safe for obs).
 func (p *VoicePipeline) observe(outcome string) {
 	if p.obs != nil {
 		p.obs.OnSentenceOutcome(outcome)
 	}
 }
 
-// appendContextTail 维护"上一句原文+译文"尾窗（§2.2）：服务端截到
-// MaxContextRunes，控制时延与费用，也避免长会话内存无界增长。
+// appendContextTail maintains the "previous sentence source+translation" tail
+// window (§2.2): the server truncates to MaxContextRunes, controlling latency
+// and cost as well as avoiding unbounded memory growth in long
+// conversations.
 func (p *VoicePipeline) appendContextTail(source, translated string) {
 	tail := strings.TrimSpace(source) + "\n" + strings.TrimSpace(translated)
 	if p.contextTail != "" {

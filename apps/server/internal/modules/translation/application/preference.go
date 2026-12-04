@@ -11,21 +11,24 @@ import (
 	platformauth "servify/apps/server/internal/platform/auth"
 )
 
-// 偏好面错误（delivery 侧映射 HTTP 状态）。未设置偏好不是错误——
-// GetSessionLanguage 以空串表达"未设置"。
+// Preference-face errors (the delivery side maps them to HTTP statuses). An
+// unset preference is not an error — GetSessionLanguage expresses "unset" as
+// an empty string.
 var (
 	ErrTranslationSessionRequired = errors.New("conversation session id is required")
 	ErrTranslationPrefConflict    = errors.New("translation language preference belongs to another scope")
 	ErrTranslationViewerInvalid   = errors.New("viewer role must be agent or visitor")
 )
 
-// viewer 角色常量（domain 承载取值，application 侧再导出供服务面引用）。
+// Viewer role constants (domain owns the values; the application side
+// re-exports them for service-face references).
 const (
 	ViewerRoleAgent   = domain.ViewerRoleAgent
 	ViewerRoleVisitor = domain.ViewerRoleVisitor
 )
 
-// normalizeViewerRole 归一化 viewer 角色；未知角色返回空串由调用方拒。
+// normalizeViewerRole normalizes the viewer role; an unknown role returns an
+// empty string for the caller to reject.
 func normalizeViewerRole(viewer string) string {
 	switch strings.ToLower(strings.TrimSpace(viewer)) {
 	case domain.ViewerRoleAgent:
@@ -37,31 +40,38 @@ func normalizeViewerRole(viewer string) string {
 	}
 }
 
-// PreferenceStore 会话语言偏好的持久化契约（infra 提供 GORM 实现，pg/sqlite
-// 双轨）。租户归属由实现按 ctx 自取（与 assist 仓储同口径）；跨 scope 命中
-// 与不存在同语义（不回显存在性）。
+// PreferenceStore is the persistence contract for session language
+// preferences (infra provides the GORM implementation on both pg/sqlite). The
+// implementation derives tenant ownership from the ctx itself (same convention
+// as the assist repository); a cross-scope hit has the same semantics as not
+// existing (no existence echo).
 type PreferenceStore interface {
 	UpsertPreference(ctx context.Context, pref *domain.TranslationLanguagePreference) error
 	GetPreference(ctx context.Context, sessionID, viewerRole string) (*domain.TranslationLanguagePreference, error)
 	DeletePreference(ctx context.Context, sessionID, viewerRole string) error
 }
 
-// PreferenceService 会话语言偏好服务：同一会话两个读向各自一条偏好——
-// agent 角色是坐席读译文的目标语言（访客 → 坐席方向，hub 在落库后消费），
-// visitor 角色是访客读译文的目标语言（坐席 → 访客方向，坐席发送口消费）
-// （Phase 1 刀一存储面、刀三角色维度）。
+// PreferenceService is the session language preference service: each of the
+// two reading directions of one conversation gets its own preference — the
+// agent role is the target language for agents reading translations (visitor →
+// agent direction, consumed by the hub after persisting), and the visitor role
+// is the target language for visitors reading translations (agent → visitor
+// direction, consumed at the agent's send entry) (Phase 1 cut 1 storage face,
+// cut 3 role dimension).
 type PreferenceService struct {
 	store PreferenceStore
 }
 
-// NewPreferenceService 构造偏好服务。
+// NewPreferenceService constructs the preference service.
 func NewPreferenceService(store PreferenceStore) *PreferenceService {
 	return &PreferenceService{store: store}
 }
 
-// SetSessionLanguage upsert 指定读向的目标语言（校验与 Translate 同口径：
-// BCP-47 常用子集、小写规范化）。租户/工作区取自认证 ctx，不接受请求方
-// 自报；viewer 角色由服务端按认证主体推导，同样不接受自报。
+// SetSessionLanguage upserts the target language of the given reading
+// direction (validation matches Translate: common BCP-47 subset, lowercased).
+// Tenant/workspace come from the authenticated ctx, never self-reported by the
+// requester; the viewer role is derived by the server from the authenticated
+// principal and likewise cannot be self-reported.
 func (s *PreferenceService) SetSessionLanguage(ctx context.Context, sessionID, viewer, targetLang string) (string, error) {
 	if s == nil || s.store == nil {
 		return "", ErrTranslationUnavailable
@@ -95,8 +105,10 @@ func (s *PreferenceService) SetSessionLanguage(ctx context.Context, sessionID, v
 	return pref.TargetLang, nil
 }
 
-// GetSessionLanguage 返回指定读向的当前目标语言；未设置返回空串（不是
-// 错误）。偏好表与会话表解耦：先于首条消息设置也合法。
+// GetSessionLanguage returns the current target language of the given reading
+// direction; unset returns an empty string (not an error). The preference
+// table is decoupled from the conversation table: setting a preference before
+// the first message is legal.
 func (s *PreferenceService) GetSessionLanguage(ctx context.Context, sessionID, viewer string) (string, error) {
 	if s == nil || s.store == nil {
 		return "", ErrTranslationUnavailable
@@ -119,7 +131,8 @@ func (s *PreferenceService) GetSessionLanguage(ctx context.Context, sessionID, v
 	return pref.TargetLang, nil
 }
 
-// ClearSessionLanguage 清除指定读向的偏好（幂等：无偏好也返回成功）。
+// ClearSessionLanguage clears the preference of the given reading direction
+// (idempotent: succeeds even with no preference).
 func (s *PreferenceService) ClearSessionLanguage(ctx context.Context, sessionID, viewer string) error {
 	if s == nil || s.store == nil {
 		return ErrTranslationUnavailable

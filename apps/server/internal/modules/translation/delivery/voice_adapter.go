@@ -12,21 +12,24 @@ import (
 	translationapp "servify/apps/server/internal/modules/translation/application"
 )
 
-// voiceChannelAdapter 语音翻译通道适配器：每条上行流组装一次"ASR 会话 +
-// 语音管线"。翻译门面与偏好读取与 message-translated 路径同源（同一
-// HandlerService 与 PreferenceService），仅读向按说话方对偶解析——visitor
-// 说话消费 agent 读向（坐席读什么语言），agent 说话消费 visitor 读向。
+// voiceChannelAdapter is the voice translation channel adapter: each uplink
+// stream assembles one "ASR session + voice pipeline". The translation facade
+// and preference reading share the message-translated path's sources (the same
+// HandlerService and PreferenceService); only the reading direction resolves
+// as the speaker's dual — a speaking visitor consumes the agent direction
+// (what language the agent reads) and a speaking agent consumes the visitor
+// direction.
 type voiceChannelAdapter struct {
 	translator TranslateInvoker
 	prefs      SessionPreferenceReader
 	recognizer asr.Recognizer
-	synth      tts.Synthesizer // nil = 仅字幕形态（TTS 未配置的合法降级）
+	synth      tts.Synthesizer // nil = caption-only form (a legal degradation without TTS)
 	obs        translationapp.VoiceObserver
 }
 
-// NewVoiceChannelService 创建语音翻译通道服务。recognizer 为 nil 视作
-// 未配置（ErrTranslationUnavailable）；synth 可为 nil（仅字幕）；
-// metrics 可为 nil（不计量）。
+// NewVoiceChannelService creates the voice translation channel service. A nil
+// recognizer counts as not configured (ErrTranslationUnavailable); synth may
+// be nil (caption-only); metrics may be nil (no metering).
 func NewVoiceChannelService(translator TranslateInvoker, prefs SessionPreferenceReader, recognizer asr.Recognizer, synth tts.Synthesizer, metrics *svcmetrics.BusinessMetrics) VoiceStreamStarter {
 	var obs translationapp.VoiceObserver
 	if metrics != nil {
@@ -35,9 +38,10 @@ func NewVoiceChannelService(translator TranslateInvoker, prefs SessionPreference
 	return &voiceChannelAdapter{translator: translator, prefs: prefs, recognizer: recognizer, synth: synth, obs: obs}
 }
 
-// voiceMetricsObserver 管线逐句产出 → 业务计量桥（设计文档 §3.2 会话级
-// 计量落 rt.BusinessMetrics 既有口；token 计量复用 ai_llm_tokens 的
-// input/output 口径）。
+// voiceMetricsObserver is the pipeline per-sentence output → business metrics
+// bridge (design doc §3.2 session-level metering goes through the existing
+// rt.BusinessMetrics entry; token metering reuses the ai_llm_tokens
+// input/output conventions).
 type voiceMetricsObserver struct {
 	metrics *svcmetrics.BusinessMetrics
 }
@@ -51,9 +55,10 @@ func (o *voiceMetricsObserver) OnTranslateTokens(provider string, usage llm.Toke
 	o.metrics.RecordAILLMTokens(provider, "output", usage.OutputTokens)
 }
 
-// StartAudioStream 见 VoiceStreamStarter 契约。管线随流启动，Close 收尾
-// （cancel 管线 ctx + 关 ASR 会话）；事件通道随 readLoop 退出关闭，管线
-// 自然返回。
+// StartAudioStream mirrors the VoiceStreamStarter contract. The pipeline
+// starts with the stream and Close wraps up (cancel the pipeline ctx + close
+// the ASR session); the event channel closes as the readLoop exits and the
+// pipeline returns naturally.
 func (a *voiceChannelAdapter) StartAudioStream(ctx context.Context, sessionID, speaker string, sink VoiceStreamSink) (VoiceAudioStream, error) {
 	if a == nil || a.recognizer == nil || a.prefs == nil {
 		return nil, ErrTranslationUnavailable
@@ -72,7 +77,7 @@ func (a *voiceChannelAdapter) StartAudioStream(ctx context.Context, sessionID, s
 
 	streamCtx, cancel := context.WithCancel(context.Background())
 	session, events, err := a.recognizer.NewSession(streamCtx, asr.SessionOptions{
-		SourceLang: "", // 说话方语言未知，模型自动检测
+		SourceLang: "", // speaker language unknown, auto-detected by the model
 		Format:     asr.AudioFormat{SampleRate: 24000, Channels: 1, Encoding: "pcm16"},
 	})
 	if err != nil {
@@ -84,7 +89,7 @@ func (a *voiceChannelAdapter) StartAudioStream(ctx context.Context, sessionID, s
 	return &voiceAudioStream{session: session, cancel: cancel}, nil
 }
 
-// voiceAudioStream VoiceAudioStream 的 ASR 会话包装。
+// voiceAudioStream wraps an ASR session as a VoiceAudioStream.
 type voiceAudioStream struct {
 	session asr.RecognizeSession
 	cancel  context.CancelFunc
@@ -95,6 +100,6 @@ func (s *voiceAudioStream) Feed(chunk []byte) error {
 }
 
 func (s *voiceAudioStream) Close() error {
-	s.cancel() // 先停管线消费循环，再收 ASR 会话（读侧退出关事件通道）
+	s.cancel() // stop the pipeline consume loop first, then close the ASR session (the read side closes the event channel on exit)
 	return s.session.Close()
 }

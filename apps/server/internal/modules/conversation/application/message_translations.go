@@ -1,19 +1,26 @@
-// message_translations.go 历史译文持久化的 metadata 保留键契约
-// （docs/realtime-translation-design.md §1.5「存储列与跨页缓存留后续刀」的
-// 收口面）：messages.metadata 为 JSON 字符串键值列，保留键 translations
-// 存「按语言键 → 译文」的 JSON 串。偏好随时可改不构成语言陈旧——每个
-// 语言键写入后即不可变（源内容发后不可改），切语言只是查不到对应键、
-// 现译现写，旧键不动。infra 落库与 handlers 历史标注共用本编解码。
+// message_translations.go defines the retained metadata key contract for
+// historical translation persistence (closing the "storage column and
+// cross-page cache deferred to a later cut" item of
+// docs/realtime-translation-design.md §1.5): messages.metadata is a JSON
+// string key-value column whose retained key "translations" stores a JSON
+// string of "language key → translated text". Preferences may change at any
+// time without staling a language — each language key is immutable once
+// written (source content cannot change after sending); switching languages
+// merely misses that key, translates on demand, and writes the new key while
+// old keys stay untouched. Infra persistence and handler-side historical
+// annotation share this codec.
 package application
 
 import "encoding/json"
 
-// MessageTranslationsKey messages.metadata 中的保留键：值为 JSON 串，
-// 形如 {"zh":"你好","en":"hello"}（语言键 → 译文）。
+// MessageTranslationsKey is the retained key in messages.metadata: the value
+// is a JSON string like {"zh":"ni hao","en":"hello"} (language key → translated
+// text).
 const MessageTranslationsKey = "translations"
 
-// DecodeMessageTranslations 解析保留键的按语言译文表；空串/坏 JSON/
-// 非 JSON 对象一律返回 nil（译文是增强能力，静默降级）。
+// DecodeMessageTranslations parses the per-language translation map from the
+// retained key; empty string / malformed JSON / non-object JSON all return
+// nil (translations are an enhancement and degrade silently).
 func DecodeMessageTranslations(raw string) map[string]string {
 	if raw == "" {
 		return nil
@@ -28,9 +35,11 @@ func DecodeMessageTranslations(raw string) map[string]string {
 	return decoded
 }
 
-// MergeMessageTranslations 把 (lang, text) 合入既有 metadata 键值表：
-// 同语言键已存在时保留旧值（写入方只上送未命中缓存的段，同键即并发
-// 标注竞态，先到先得）；返回新表不改入参。
+// MergeMessageTranslations merges (lang, text) into the existing metadata
+// map: when the language key already exists the old value wins (writers only
+// upload segments that missed the cache, so a duplicate key means a
+// concurrent annotation race — first write wins); returns a new map without
+// mutating the input.
 func MergeMessageTranslations(base map[string]string, lang, text string) map[string]string {
 	merged := map[string]string{}
 	if raw := base[MessageTranslationsKey]; raw != "" {

@@ -169,11 +169,11 @@ func TestVoicePipelineCaptionFlow(t *testing.T) {
 	if len(requests) != 2 {
 		t.Fatalf("want 2 llm calls, got %d", len(requests))
 	}
-	if strings.Contains(requests[0].Messages[1].Content, "对话上文") {
+	if strings.Contains(requests[0].Messages[1].Content, "Conversation context") {
 		t.Fatalf("first sentence must not carry context: %+v", requests[0].Messages[1])
 	}
 	second := requests[1].Messages[1].Content
-	if !strings.Contains(second, "对话上文") || !strings.Contains(second, "你好。") || !strings.Contains(second, "translated line") {
+	if !strings.Contains(second, "Conversation context") || !strings.Contains(second, "你好。") || !strings.Contains(second, "translated line") {
 		t.Fatalf("second sentence must carry prior source+translation tail: %+v", second)
 	}
 }
@@ -336,13 +336,13 @@ func TestVoicePipelineContextTailClamped(t *testing.T) {
 		t.Fatalf("captions = %d, want 2", len(captions))
 	}
 	second := provider.RecordedRequests()[1].Messages[1].Content
-	if !strings.Contains(second, "对话上文") {
+	if !strings.Contains(second, "Conversation context") {
 		t.Fatalf("second sentence must carry context: %s", second)
 	}
 	// 服务端截尾后上下文不超过 MaxContextRunes。
-	const marker = "对话上文（仅帮助理解衔接，不要翻译或输出它）：\n"
+	const marker = "Conversation context (only to help with continuity; do not translate or output it):\n"
 	start := strings.Index(second, marker) + len(marker)
-	end := strings.Index(second[start:], "\n待译内容：")
+	end := strings.Index(second[start:], "\nContent to translate:")
 	window := second[start : start+end]
 	if len([]rune(window)) > translationapp.MaxContextRunes {
 		t.Fatalf("context window = %d runes, want ≤ %d", len([]rune(window)), translationapp.MaxContextRunes)

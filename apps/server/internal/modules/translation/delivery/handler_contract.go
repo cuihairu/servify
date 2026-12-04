@@ -1,6 +1,7 @@
-// Package delivery 定义翻译模块对 HTTP 处理层的契约：handlers 只依赖
-// 本包（与 assist/suggestion 等模块同口径），application 类型与哨兵错误
-// 在此再导出。
+// Package delivery defines the translation module's contract for the HTTP
+// handling layer: handlers depend only on this package (the same convention
+// as assist/suggestion and the other modules); application types and sentinel
+// errors are re-exported here.
 package delivery
 
 import (
@@ -9,21 +10,25 @@ import (
 	translationapp "servify/apps/server/internal/modules/translation/application"
 )
 
-// 应用层类型再导出（handler 侧唯一入口）。
+// Re-exports of application types (the handlers' single entry).
 type (
-	// TranslateCommand 单条文本翻译指令。
+	// TranslateCommand is the single-text translation command.
 	TranslateCommand = translationapp.TranslateCommand
-	// TranslateResult 翻译产出。
+	// TranslateResult is the translation output.
 	TranslateResult = translationapp.TranslateResult
-	// BatchTranslateCommand 批量（多段）翻译指令（Phase 1 收尾，历史消息标注）。
+	// BatchTranslateCommand is the batch (multi-segment) translation command
+	// (Phase 1 wrap-up, historical message annotation).
 	BatchTranslateCommand = translationapp.BatchTranslateCommand
-	// BatchTranslateResult 批量翻译产出（与输入同序等长）。
+	// BatchTranslateResult is the batch translation output (same order and
+	// length as the input).
 	BatchTranslateResult = translationapp.BatchTranslateResult
-	// RuntimeParams 出站模型参数（装配层注入）。
+	// RuntimeParams are the outbound model parameters (injected by the
+	// assembly layer).
 	RuntimeParams = translationapp.RuntimeParams
 )
 
-// 应用层哨兵错误再导出（handler 依此映射 4xx/5xx）。
+// Re-exports of application sentinel errors (handlers map 4xx/5xx from
+// these).
 var (
 	ErrTranslationTextRequired   = translationapp.ErrTranslationTextRequired
 	ErrTranslationTextTooLong    = translationapp.ErrTranslationTextTooLong
@@ -34,12 +39,16 @@ var (
 	ErrTranslationBatchTooLarge  = translationapp.ErrTranslationBatchTooLarge
 )
 
-// HandlerService 翻译服务契约（管理面坐席 / 访客面 SDK 共用）。
+// HandlerService is the translation service contract (shared by the admin
+// agent face and the visitor SDK face).
 type HandlerService interface {
-	// Translate 翻译单条聊天文本；参数问题返回哨兵错误，provider 故障
-	// 原样上抛（handler 映射 502/504）。
+	// Translate translates a single chat text; parameter problems return
+	// sentinel errors and provider faults propagate as-is (the handler maps
+	// 502/504).
 	Translate(ctx context.Context, cmd TranslateCommand) (TranslateResult, error)
-	// BatchTranslate 批量翻译多条文本（历史消息标注用）：单次 LLM 调用
-	// 分段协议，失配自动退回逐条；结果与输入同序等长，失败段为空串。
+	// BatchTranslate batch-translates multiple texts (for historical message
+	// annotation): one LLM call under the segmented protocol, auto-falling back
+	// to per-text on mismatch; results match input order and length, with
+	// failed segments empty.
 	BatchTranslate(ctx context.Context, cmd BatchTranslateCommand) (BatchTranslateResult, error)
 }

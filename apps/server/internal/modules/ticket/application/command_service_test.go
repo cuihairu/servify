@@ -560,7 +560,7 @@ func TestCommandServiceAssignTicketPublishesEvent(t *testing.T) {
 // TestCommandServiceReopenResolvedTicket 重开政策（todo 195）：客户追问已
 // 解决工单时坐席重开同一工单——resolved → open 清空解决时间戳、状态流水
 // 记 reopen_ticket（区别于普通 update_ticket）、发布 ticket.reopened 供
-// timeline 投影「重开工单」归入来源会话。
+// timeline 投影 "Ticket reopened" 归入来源会话。
 func TestCommandServiceReopenResolvedTicket(t *testing.T) {
 	bus := &stubEventBus{}
 	resolvedAt := time.Now().Add(-time.Hour)

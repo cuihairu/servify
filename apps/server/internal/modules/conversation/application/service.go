@@ -29,8 +29,8 @@ func NewService(repo ConversationRepository, publisher EventPublisher) *Service 
 	}
 }
 
-// AttachBusinessMetrics 注入进程级业务指标（nil 安全，可链式）。
-// 会话创建成功后计数 conversations_created_total{tenant_id, channel}。
+// AttachBusinessMetrics injects process-level business metrics (nil-safe, chainable).
+// Counts conversations_created_total{tenant_id, channel} after a conversation is created.
 func (s *Service) AttachBusinessMetrics(m *svcmetrics.BusinessMetrics) *Service {
 	if s == nil {
 		return s
@@ -39,9 +39,10 @@ func (s *Service) AttachBusinessMetrics(m *svcmetrics.BusinessMetrics) *Service 
 	return s
 }
 
-// AttachOpenTicketChecker 注入未结工单查询面（nil 安全，可链式）。
-// 未注入时不拦截——既有组装路径（会话自闭环场景）行为不变；
-// 注入后 Close 前置未结单检查（v1-convergence-plan §7.1）。
+// AttachOpenTicketChecker injects the open-ticket lookup (nil-safe, chainable).
+// Without it Close does not intercept — existing assembly paths
+// (conversation self-contained scenarios) keep their behavior; with it Close
+// runs the open-ticket check first (v1-convergence-plan §7.1).
 func (s *Service) AttachOpenTicketChecker(checker OpenTicketChecker) *Service {
 	if s == nil {
 		return s
@@ -50,8 +51,8 @@ func (s *Service) AttachOpenTicketChecker(checker OpenTicketChecker) *Service {
 	return s
 }
 
-// AttachTransferTargetValidator 注入转接目标校验（nil 安全，可链式）。
-// 未注入时 Transfer 跳过目标校验（保持历史行为）。
+// AttachTransferTargetValidator injects transfer target validation (nil-safe, chainable).
+// Without it Transfer skips target validation (historical behavior).
 func (s *Service) AttachTransferTargetValidator(validator TransferTargetValidator) *Service {
 	if s == nil {
 		return s
@@ -77,9 +78,11 @@ func (s *Service) CreateConversation(ctx context.Context, cmd CreateConversation
 	if err := s.repo.CreateConversation(ctx, conversation); err != nil {
 		return nil, err
 	}
-	// 租户归因（todo 196）：从可信作用域（auth ctx 盖章，与事件盖章/仓储
-	// 落列同源）读租户；缺失作用域按明确策略回落 default（单租户兜底口径），
-	// 不再无条件记 default。渠道标签限幅见 boundedChannelLabel。
+	// Tenant attribution (todo 196): read the tenant from the trusted scope
+	// (stamped by auth ctx, same source as event stamping/repository columns);
+	// a missing scope falls back to default per an explicit policy (single-
+	// tenant fallback), instead of unconditionally recording default. Channel
+	// label bounding is in boundedChannelLabel.
 	tenantID := platformauth.TenantIDFromContext(ctx)
 	if tenantID == "" {
 		tenantID = "default"
@@ -106,7 +109,8 @@ func (s *Service) GetConversation(ctx context.Context, conversationID string) (*
 	return s.ResumeConversation(ctx, ResumeConversationQuery{ConversationID: conversationID})
 }
 
-// ListConversations 开放 API 只读分页查询（透传作用域过滤）。
+// ListConversations is the read-only paginated query for the open API
+// (passes the scope filter through).
 func (s *Service) ListConversations(ctx context.Context, query OpenSessionListQuery) ([]ConversationDTO, int64, error) {
 	items, total, err := s.repo.ListSessions(ctx, query)
 	if err != nil {
@@ -155,8 +159,9 @@ func (s *Service) ListMessagesBefore(ctx context.Context, conversationID string,
 	return out, nil
 }
 
-// ListMessagesAfter 访客增量补拉（§10 #1）：按消息 ID 单调游标向后翻页，
-// 返回升序增量与"是否可能还有更多"由交付层按 limit+1 探测组装。
+// ListMessagesAfter is the visitor incremental catch-up (§10 #1): paginate
+// forward with a monotonic message-ID cursor; the ascending delta and the
+// "possibly more" flag are assembled by the delivery layer via limit+1 probing.
 func (s *Service) ListMessagesAfter(ctx context.Context, conversationID string, afterMessageID string, limit int) ([]ConversationMessageDTO, error) {
 	if strings.TrimSpace(conversationID) == "" {
 		return nil, fmt.Errorf("conversation_id required")
@@ -175,9 +180,11 @@ func (s *Service) ListMessagesAfter(ctx context.Context, conversationID string, 
 	return out, nil
 }
 
-// SaveTranslations 持久化历史标注译文（跨页缓存按语言键写入
-// messages.metadata，保留键契约见 message_translations.go）：透传仓储，
-// 存储失败上抛由调用方静默兜底——翻译是增强能力，不得影响历史加载。
+// SaveTranslations persists historical annotated translations (the cross-page
+// cache writes language keys into messages.metadata; retained-key contract in
+// message_translations.go): passes through to the repository; storage errors
+// propagate so the caller can silently fall back — translation is an
+// enhancement and must never break history loading.
 func (s *Service) SaveTranslations(ctx context.Context, entries []MessageTranslationEntry) error {
 	if len(entries) == 0 {
 		return nil
@@ -185,8 +192,10 @@ func (s *Service) SaveTranslations(ctx context.Context, entries []MessageTransla
 	return s.repo.SaveMessageTranslations(ctx, entries)
 }
 
-// MarkVisitorRead 推进访客已读游标（§10 #3）：透传仓储游标语义（消息必须
-// 存在于该会话、游标只前进），入参守卫与本文件其他访客面方法一致。
+// MarkVisitorRead advances the visitor read cursor (§10 #3): passes through
+// the repository cursor semantics (the message must exist in this conversation
+// and the cursor only moves forward); input guards match the other visitor-
+// facing methods in this file.
 func (s *Service) MarkVisitorRead(ctx context.Context, conversationID string, messageID string) error {
 	if strings.TrimSpace(conversationID) == "" {
 		return fmt.Errorf("conversation_id required")
@@ -197,7 +206,8 @@ func (s *Service) MarkVisitorRead(ctx context.Context, conversationID string, me
 	return s.repo.MarkVisitorRead(ctx, conversationID, messageID)
 }
 
-// VisitorUnreadCount 返回访客未读数与当前已读游标（§10 #3）。
+// VisitorUnreadCount returns the visitor unread count and the current read
+// cursor (§10 #3).
 func (s *Service) VisitorUnreadCount(ctx context.Context, conversationID string) (int64, string, error) {
 	if strings.TrimSpace(conversationID) == "" {
 		return 0, "", fmt.Errorf("conversation_id required")
@@ -234,8 +244,9 @@ func (s *Service) AssignAgent(ctx context.Context, conversationID string, agentI
 	if err := s.repo.UpdateConversation(ctx, conv); err != nil {
 		return nil, err
 	}
-	// 统一分配事件发布路径（V1.0 B2 gate）：直派接管同样发 routing.agent_assigned
-	// （aggregate "routing:<sessionID>"），Timeline 投影按事件名消费。
+	// Unified assignment event publish path (V1.0 B2 gate): direct assign/takeover
+	// also publishes routing.agent_assigned (aggregate "routing:<sessionID>");
+	// the Timeline projection consumes by event name.
 	s.publishRouting(ctx, routingapp.RoutingAgentAssignedEventName, conversationID, map[string]interface{}{
 		"conversation_id": conversationID,
 		"agent_id":        agentID,
@@ -249,8 +260,10 @@ func (s *Service) Transfer(ctx context.Context, conversationID string, toAgentID
 	if strings.TrimSpace(conversationID) == "" {
 		return nil, fmt.Errorf("conversation_id required")
 	}
-	// 目标校验（V1.0 转接并发与目标校验 gate）：目标坐席必须存在、属同一
-	// 作用域、且可接。校验失败返回哨兵错误，交付层映射明确结果而非 500。
+	// Target validation (V1.0 transfer concurrency & target validation gate):
+	// the target agent must exist, belong to the same scope, and be accepting.
+	// Validation failures return sentinel errors so the delivery layer maps an
+	// explicit result instead of a 500.
 	if s.transferValidator != nil {
 		if err := s.transferValidator.ValidateTransferTarget(ctx, toAgentID,
 			platformauth.TenantIDFromContext(ctx), platformauth.WorkspaceIDFromContext(ctx)); err != nil {
@@ -261,9 +274,11 @@ func (s *Service) Transfer(ctx context.Context, conversationID string, toAgentID
 	if err != nil {
 		return nil, err
 	}
-	// 并发转接以原子 CAS 更新分配：仅当会话当前坐席仍等于读到的值才把
-	// agent_id/status 一并更新。并发冲突返回 ErrConcurrentTransfer（明确结果），
-	// 避免 last-write-wins 造成败者系统消息与实际分配不一致。
+	// Concurrent transfers update the assignment with an atomic CAS: agent_id
+	// and status are updated together only when the session's current agent
+	// still equals the read value. Concurrent conflicts return
+	// ErrConcurrentTransfer (an explicit result), avoiding last-write-wins where
+	// the loser's system message disagrees with the actual assignment.
 	expectedAgentID := conversationAgentUserID(conv)
 	transferred, err := s.repo.TransferAgentAtomic(ctx, conversationID, expectedAgentID, toAgentID,
 		domain.ConversationStatusTransferred)
@@ -273,17 +288,20 @@ func (s *Service) Transfer(ctx context.Context, conversationID string, toAgentID
 	if !transferred {
 		return nil, ErrConcurrentTransfer
 	}
-	// CAS 命中后落库结果确定（agent_id=toAgentID + transferred），把同一变更
-	// 应用到读出的快照上组装返回 DTO，不再多一次读。
+	// After a CAS hit the persisted result is determined (agent_id=toAgentID +
+	// transferred); apply the same change to the read snapshot to assemble the
+	// return DTO without another read.
 	applyTransferToSnapshot(conv, toAgentID)
-	// Emit system event for transfer（错误不再静默丢弃：失败上抛，调用方
-	// 得到明确结果，避免访客面漏记转派系统消息）。
+	// Emit system event for transfer (errors are no longer silently dropped:
+	// failures propagate so the caller gets an explicit result and the visitor
+	// side never misses the transfer system message).
 	if _, err := s.ingestMessage(ctx, conversationID, "", domain.ParticipantRoleSystem, domain.MessageKindSystem,
-		fmt.Sprintf("会话已转派给客服 #%d", toAgentID), nil); err != nil {
+		fmt.Sprintf("Session transferred to agent #%d", toAgentID), nil); err != nil {
 		return nil, fmt.Errorf("record transfer system message: %w", err)
 	}
-	// 统一分配事件发布路径（V1.0 B2 gate）：改派发 routing.transfer_completed，
-	// 与 routing.Service.AssignAgent 的发布口径一致。
+	// Unified assignment event publish path (V1.0 B2 gate): reassignment
+	// publishes routing.transfer_completed, matching routing.Service.AssignAgent's
+	// publish convention.
 	s.publishRouting(ctx, routingapp.RoutingTransferCompletedEventName, conversationID, map[string]interface{}{
 		"conversation_id": conversationID,
 		"to_agent_id":     toAgentID,
@@ -293,9 +311,10 @@ func (s *Service) Transfer(ctx context.Context, conversationID string, toAgentID
 	return &dto, nil
 }
 
-// applyTransferToSnapshot 把确定的转接结果（目标坐席 + transferred 状态）应用
-// 到读出的会话快照：替换或追加 agent 参与人，状态置 transferred。仅在 CAS
-// 命中后调用，与仓储原子更新写下的字段一一对应。
+// applyTransferToSnapshot applies the determined transfer result (target
+// agent + transferred status) to the read conversation snapshot: replace or
+// append the agent participant and set the status to transferred. Called only
+// after a CAS hit, field-for-field matching the repository's atomic update.
 func applyTransferToSnapshot(conv *domain.Conversation, toAgentID uint) {
 	agentID := toAgentID
 	found := false
@@ -317,9 +336,10 @@ func applyTransferToSnapshot(conv *domain.Conversation, toAgentID uint) {
 	conv.Status = domain.ConversationStatusTransferred
 }
 
-// conversationAgentUserID 返回会话当前 agent 参与人的 UserID；无 agent 参与
-// 人返回 nil（用于原子 CAS 的预期前置状态）。调用方保证 conv 非空
-// （GetConversation 错误路径先行返回）。
+// conversationAgentUserID returns the UserID of the conversation's current
+// agent participant; nil when no agent participates (used as the expected
+// precondition of the atomic CAS). The caller guarantees conv is non-nil
+// (GetConversation error paths return earlier).
 func conversationAgentUserID(conv *domain.Conversation) *uint {
 	for _, p := range conv.Participants {
 		if p.Role == domain.ParticipantRoleAgent && p.UserID != nil {
@@ -334,10 +354,12 @@ func (s *Service) Close(ctx context.Context, conversationID string) (*Conversati
 	return s.CloseWithOptions(ctx, conversationID, CloseOptions{})
 }
 
-// CloseWithOptions 关闭会话：默认前置未结工单拦截（checker 已注入时）——
-// 仍有 open/assigned/in_progress 工单则拒绝并回传工单号，须先收尾结单或以
-// AllowOpenTickets=true 显式降级（v1-convergence-plan §7.1）。关闭成功发布
-// conversation.closed 事件（forced 标记是否走了降级通道）。
+// CloseWithOptions closes the conversation: by default the open-ticket check
+// runs first (when the checker is injected) — if open/assigned/in_progress
+// tickets remain it is rejected with the ticket numbers; finish those tickets
+// first or explicitly downgrade with AllowOpenTickets=true
+// (v1-convergence-plan §7.1). On success a conversation.closed event is
+// published (forced marks whether the downgrade path was taken).
 func (s *Service) CloseWithOptions(ctx context.Context, conversationID string, opts CloseOptions) (*ConversationDTO, error) {
 	if strings.TrimSpace(conversationID) == "" {
 		return nil, fmt.Errorf("conversation_id required")
@@ -363,7 +385,7 @@ func (s *Service) CloseWithOptions(ctx context.Context, conversationID string, o
 	}
 	// Emit system event for close
 	_, _ = s.ingestMessage(ctx, conversationID, "", domain.ParticipantRoleSystem, domain.MessageKindSystem,
-		"会话已结束", nil)
+		"Session ended", nil)
 	s.publish(ctx, ConversationClosedEventName, conversationID, map[string]interface{}{
 		"conversation_id": conversationID,
 		"ended_at":        now,
@@ -432,10 +454,12 @@ func (s *Service) publish(ctx context.Context, name string, conversationID strin
 	_ = s.publisher.Publish(ctx, NewConversationEvent(ctx, name, conversationID, payload))
 }
 
-// publishRouting 以 routing 模块的事件形态发布分配类事件：aggregate 用
-// "routing:<sessionID>"，与 routing.Service.AssignAgent 的发布及 EventBusSubscriber
-// 的 conversationIDFromRoutingEvent 提取口径一致（V1.0 B2 gate 统一分配事件路径）。
-// publisher 未注入或发布失败均不阻塞主流程（与 s.publish 同口径）。
+// publishRouting publishes assignment-type events in the routing module's
+// event shape: the aggregate is "routing:<sessionID>", consistent with
+// routing.Service.AssignAgent's publishing and EventBusSubscriber's
+// conversationIDFromRoutingEvent extraction (V1.0 B2 gate unified assignment
+// event path). A missing publisher or a publish failure never blocks the main
+// flow (same policy as s.publish).
 func (s *Service) publishRouting(ctx context.Context, name string, sessionID string, payload interface{}) {
 	if s.publisher == nil {
 		return
@@ -454,10 +478,12 @@ func cloneMetadata(in map[string]string) map[string]string {
 	return out
 }
 
-// boundedChannelLabel 把渠道指标标签限幅在已知渠道集（web/wechat/whatsapp/
-// voice/telegram/email，大小写归一；空值落 web，与仓储 Platform 缺省口径
-// 一致），未知自由字符串收敛进 other——客户端撑不爆 Prometheus 标签基数。
-// 仅约束指标标签；会话落库的渠道原值不受影响。
+// boundedChannelLabel bounds channel metric labels to the known channel set
+// (web/wechat/whatsapp/voice/telegram/email, case-normalized; empty falls to
+// web, matching the repository's Platform default). Unknown free-form strings
+// collapse into other so clients cannot blow up Prometheus label cardinality.
+// Only metric labels are bounded; the raw channel value persisted with the
+// conversation is unaffected.
 func boundedChannelLabel(channel string) string {
 	switch normalized := strings.ToLower(strings.TrimSpace(channel)); normalized {
 	case "", "web":

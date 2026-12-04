@@ -1,6 +1,7 @@
-// Package delivery 翻译模块的交付层契约：handlers 只 import 本包，
-// 不得触及 application/infra（模块边界检查口径与 assist/translation
-// 既有刀一致）。
+// Package delivery is the translation module's delivery-layer contract:
+// handlers import only this package and must not touch application/infra (the
+// module boundary check follows the same cut as assist/translation's existing
+// gates).
 package delivery
 
 import (
@@ -9,25 +10,29 @@ import (
 	translationapp "servify/apps/server/internal/modules/translation/application"
 )
 
-// viewer 角色常量再导出（handler 侧按认证主体推导后传入，不接受请求方
-// 自报；取值口径见 domain/application）。
+// Re-exports of the viewer role constants (handlers derive them from the
+// authenticated principal and pass them in; request self-reporting is not
+// accepted; see domain/application for the value conventions).
 const (
 	ViewerRoleAgent   = translationapp.ViewerRoleAgent
 	ViewerRoleVisitor = translationapp.ViewerRoleVisitor
 )
 
-// PreferenceHandlerService 会话语言偏好服务契约（Phase 1 刀一存储面 +
-// 刀三角色维度）：按 (sessionID, viewer) 读向设置/查询/清除翻译目标语言。
-// 未设置以空串表达，不是错误。viewer 由服务端按认证主体推导（agent 主体
-// → agent 读向；访客主体 → visitor 读向 + 会话绑定校验），不接受请求方
-// 自报。
+// PreferenceHandlerService is the session language preference service
+// contract (Phase 1 cut 1 storage face + cut 3 role dimension): set/query/
+// clear the translation target language per (sessionID, viewer) reading
+// direction. Unset is expressed as an empty string, not an error. The viewer
+// is derived by the server from the authenticated principal (agent principal →
+// agent direction; visitor principal → visitor direction + session binding
+// check), never self-reported by the requester.
 type PreferenceHandlerService interface {
 	SetSessionLanguage(ctx context.Context, sessionID, viewer, targetLang string) (string, error)
 	GetSessionLanguage(ctx context.Context, sessionID, viewer string) (string, error)
 	ClearSessionLanguage(ctx context.Context, sessionID, viewer string) error
 }
 
-// 偏好面错误再导出（handlers 经 delivery 引用，不 import application）。
+// Re-exports of the preference-face errors (handlers reference through
+// delivery, never importing application).
 var (
 	ErrTranslationSessionRequired = translationapp.ErrTranslationSessionRequired
 	ErrTranslationPrefConflict    = translationapp.ErrTranslationPrefConflict

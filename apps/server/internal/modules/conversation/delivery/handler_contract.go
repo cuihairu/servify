@@ -14,14 +14,15 @@ var ErrConversationNotFound = errors.New("conversation not found")
 type ConversationDTO = conversationapp.ConversationDTO
 type ConversationMessageDTO = conversationapp.ConversationMessageDTO
 
-// CloseOptions / ErrOpenTicketsRemain 供 handlers 消费关闭拦截面（模块边界：
-// handlers 只 import delivery，不 import application；errors.Is 对 sentinel
-// 语义经别名保持不变）。
+// CloseOptions / ErrOpenTicketsRemain expose the close interception surface
+// for handlers (module boundary: handlers import only delivery, never
+// application; errors.Is sentinel semantics are preserved via the aliases).
 type CloseOptions = conversationapp.CloseOptions
 
 var ErrOpenTicketsRemain = conversationapp.ErrOpenTicketsRemain
 
-// Transfer 错误面 sentinel 再导出（模块边界同上：handlers 经 delivery 消费）。
+// Re-exports of the Transfer error-surface sentinels (same module boundary:
+// handlers consume through delivery).
 var (
 	ErrTransferTargetNotFound    = conversationapp.ErrTransferTargetNotFound
 	ErrTransferTargetOutOfScope  = conversationapp.ErrTransferTargetOutOfScope
@@ -29,9 +30,11 @@ var (
 	ErrConcurrentTransfer        = conversationapp.ErrConcurrentTransfer
 )
 
-// TransferHTTPStatus 转接失败面到 HTTP 状态的统一映射：目标不存在/会话不存在
-// 404、跨作用域 403、不可接/并发抢占 409，其余 500——失败必须有明确结果而非
-// 笼统错误。nil 错误不在契约内（调用方只在 err != nil 分支映射）。
+// TransferHTTPStatus is the unified mapping from transfer failure surface to
+// HTTP status: missing target/conversation → 404, cross-scope → 403,
+// unavailable/concurrently taken → 409, everything else → 500 — failures must
+// have an explicit result, not a generic error. A nil error is outside the
+// contract (callers map only on err != nil).
 func TransferHTTPStatus(err error) int {
 	switch {
 	case errors.Is(err, ErrConversationNotFound),

@@ -6,8 +6,10 @@ import (
 	"servify/apps/server/internal/modules/conversation/domain"
 )
 
-// MessageTranslationEntry 单条历史译文持久化入参（跨页缓存按语言键写入
-// messages.metadata，见 message_translations.go 保留键契约）。
+// MessageTranslationEntry is the persistence input for one historical
+// translation (the cross-page cache writes language keys into
+// messages.metadata; see the retained-key contract in
+// message_translations.go).
 type MessageTranslationEntry struct {
 	ConversationID string
 	MessageID      string
@@ -22,39 +24,48 @@ type ConversationRepository interface {
 	AppendMessage(ctx context.Context, message *domain.ConversationMessage) error
 	ListRecentMessages(ctx context.Context, conversationID string, limit int) ([]domain.ConversationMessage, error)
 	ListMessagesBefore(ctx context.Context, conversationID string, beforeMessageID string, limit int) ([]domain.ConversationMessage, error)
-	// ListMessagesAfter 按消息 ID 单调游标向后翻页（访客增量补拉 §10 #1）：
-	// afterMessageID 为空表示从会话头开始；游标非数字返回错误（契约明确拒绝，
-	// 不静默空集）。
+	// ListMessagesAfter paginates forward with a monotonic message-ID cursor
+	// (visitor incremental catch-up §10 #1): an empty afterMessageID starts at
+	// the conversation head; a non-numeric cursor returns an error (the
+	// contract rejects explicitly rather than returning a silent empty set).
 	ListMessagesAfter(ctx context.Context, conversationID string, afterMessageID string, limit int) ([]domain.ConversationMessage, error)
-	// MarkVisitorRead 推进访客已读游标（§10 #3）：游标只前进不后退；
-	// messageID 必须是该会话真实存在的消息（非法/跨会话契约性拒绝）。
+	// MarkVisitorRead advances the visitor read cursor (§10 #3): the cursor
+	// only moves forward; messageID must be a real message of this
+	// conversation (invalid/cross-conversation is a contractual rejection).
 	MarkVisitorRead(ctx context.Context, conversationID string, messageID string) error
-	// VisitorUnreadCount 返回访客未读数（agent/system 来源且 ID 大于已读
-	// 游标）与当前游标（§10 #3，口径与 SDK D7 客户端推导一致）。
+	// VisitorUnreadCount returns the visitor unread count (agent/system-origin
+	// messages with IDs greater than the read cursor) and the current cursor
+	// (§10 #3, same convention as the SDK D7 client derivation).
 	VisitorUnreadCount(ctx context.Context, conversationID string) (int64, string, error)
-	// ListSessions 开放 API 只读分页查询（沿用请求作用域的租户/工作区过滤）。
+	// ListSessions is the open API's read-only paginated query (keeps the
+	// request scope's tenant/workspace filter).
 	ListSessions(ctx context.Context, query OpenSessionListQuery) ([]domain.Conversation, int64, error)
-	// SaveMessageTranslations 逐条写入消息 metadata 的按语言译文缓存
-	// （历史标注的持久化面，保留键契约见 message_translations.go）：
-	// 跨会话/已删除消息静默跳过，DB 错误上抛。
+	// SaveMessageTranslations writes the per-language translation cache into
+	// message metadata row by row (the persistence side of historical
+	// annotation; retained-key contract in message_translations.go):
+	// cross-conversation/deleted messages are skipped silently, DB errors
+	// propagate.
 	SaveMessageTranslations(ctx context.Context, entries []MessageTranslationEntry) error
-	// TransferAgentAtomic 转接的原子分配更新（并发转接 gate）：仅当会话当前
-	// 坐席仍等于 expectedAgentID（nil 表示无坐席）时，才把 agent_id 与状态
-	// 一并更新；返回是否命中（false = 前置状态已被并发请求改变，CAS 未命中）。
+	// TransferAgentAtomic is the atomic assignment update for transfers
+	// (concurrent-transfer gate): agent_id and status are updated together only
+	// when the session's current agent still equals expectedAgentID (nil means
+	// no agent); returns whether the CAS hit (false = the precondition was
+	// changed by a concurrent request).
 	TransferAgentAtomic(ctx context.Context, conversationID string, expectedAgentID *uint, newAgentID uint, newStatus domain.ConversationStatus) (bool, error)
 }
 
-// OpenSessionListQuery 开放 API 会话列表查询参数。
+// OpenSessionListQuery holds the open API's conversation list query params.
 type OpenSessionListQuery struct {
-	Status   string // domain.ConversationStatus 值；空 = 全部
-	Channel  string // 渠道名（session.platform）；空 = 全部
+	Status   string // domain.ConversationStatus value; empty = all
+	Channel  string // channel name (session.platform); empty = all
 	Page     int
 	PageSize int
 }
 
-// ConversationEventRepository 会话服务过程事件流水的持久化口（Service
-// Timeline，V1.0 收敛 B1）：事件总线投影写入，Timeline 只读消费，
-// 不进入业务写路径。
+// ConversationEventRepository persists the conversation's service-process
+// event ledger (Service Timeline, V1.0 convergence B1): the event bus
+// projection writes, the Timeline reads; it never enters business write
+// paths.
 type ConversationEventRepository interface {
 	Append(ctx context.Context, event domain.ConversationEvent) error
 	ListByConversation(ctx context.Context, conversationID string, limit, offset int) ([]domain.ConversationEvent, error)

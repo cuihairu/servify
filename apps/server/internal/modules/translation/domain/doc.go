@@ -1,3 +1,4 @@
-// Package domain 持有翻译模块的领域概念：Phase 0 为无状态 LLM 封装，
-// Phase 1 起落位会话语言偏好等持久化模型（见 models.go）。
+// Package domain holds the translation module's domain concepts: Phase 0 is a
+// stateless LLM wrapper; from Phase 1 onward it hosts persisted models such as
+// session language preferences (see models.go).
 package domain

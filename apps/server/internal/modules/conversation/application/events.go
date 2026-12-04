@@ -21,9 +21,10 @@ type ConversationEvent struct {
 	Payload        interface{}
 }
 
-// NewConversationEvent 从 auth ctx 盖事件租户章，与仓储写入同源
-// （infra 各 repo 同以 TenantIDFromContext 落 tenant_id）；系统 worker
-// 无租户 ctx 时留空，与该场景下的落库口径一致。
+// NewConversationEvent stamps the event tenant from the auth ctx, the same
+// source the repository writes use (infra repos also persist tenant_id via
+// TenantIDFromContext); system workers without a tenant ctx leave it empty,
+// matching the persistence convention for that case.
 func NewConversationEvent(ctx context.Context, name string, conversationID string, payload interface{}) ConversationEvent {
 	return ConversationEvent{
 		BaseEvent: eventbus.BaseEvent{

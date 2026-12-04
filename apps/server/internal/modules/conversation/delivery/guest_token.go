@@ -1,9 +1,12 @@
-// 访客 token 签发与 WS 握手校验（M3 移动 SDK 配套 §10 #2 / 设计文档 D6）：
-// 宿主后端持 service API key 调 /api/v1/guest/session 换取绑定 session_id
-// 的短期 HS256 token，SDK 握手 /api/v1/ws?access_token= 时由 hub 校验。
-// 签发与校验复用 jwt.secret（同一信任域：本服务自签自验），签发不要求
-// session 行已存在——行在首条消息持久化时才建，guest token 绑定的是
-// 客户端 session_id 字符串本身。
+// Visitor token issuance and WS handshake validation (M3 mobile SDK
+// companion §10 #2 / design doc D6): the host backend holds a service API key
+// and calls /api/v1/guest/session to exchange for a short-lived HS256 token
+// bound to a session_id; the hub validates it when the SDK handshakes at
+// /api/v1/ws?access_token=. Issuance and validation reuse jwt.secret (one
+// trust domain: this service signs and verifies its own tokens). Issuance does
+// not require the session row to exist — the row is created when the first
+// message persists, and the guest token binds the client session_id string
+// itself.
 package delivery
 
 import (
@@ -14,23 +17,28 @@ import (
 	platformauth "servify/apps/server/internal/platform/auth"
 )
 
-// DefaultGuestTokenTTL 是访客 token 的默认有效期；配置 ttl 非正值归一到它。
+// DefaultGuestTokenTTL is the default visitor token lifetime; a non-positive
+// configured ttl normalizes to it.
 const DefaultGuestTokenTTL = 24 * time.Hour
 
-// GuestTokenIssuer 是访客 token 签发的窄契约（handlers 层依赖此接口）。
+// GuestTokenIssuer is the narrow contract for visitor token issuance (the
+// handlers layer depends on this interface).
 type GuestTokenIssuer interface {
 	IssueGuestToken(sessionID string) (token string, expiresAt int64, err error)
 }
 
-// GuestTokenService 是签发的生产实现：无状态（secret + ttl 足够），不落库。
+// GuestTokenService is the production issuer: stateless (secret + ttl
+// suffice), no persistence.
 type GuestTokenService struct {
 	secret string
 	ttl    time.Duration
 }
 
-// NewGuestTokenService 创建签发服务。secret 空白直接拒绝（装配层兜底：
-// production/staging 的 config gate 已拦默认 secret，这里防绕过 config
-// 直建 Runtime 的路径）；ttl 非正值归一到 DefaultGuestTokenTTL。
+// NewGuestTokenService creates the issuer. A blank secret is rejected outright
+// (the assembly layer already blocks default secrets via the
+// production/staging config gate; this guards against paths that build the
+// Runtime directly bypassing config); a non-positive ttl normalizes to
+// DefaultGuestTokenTTL.
 func NewGuestTokenService(secret string, ttl time.Duration) (*GuestTokenService, error) {
 	if strings.TrimSpace(secret) == "" {
 		return nil, errors.New("guest token issuer requires a non-empty jwt secret")
@@ -41,14 +49,17 @@ func NewGuestTokenService(secret string, ttl time.Duration) (*GuestTokenService,
 	return &GuestTokenService{secret: secret, ttl: ttl}, nil
 }
 
-// IssueGuestToken 签发绑定 sessionID 的访客 token，返回 token 与过期 Unix 秒。
+// IssueGuestToken issues a visitor token bound to sessionID and returns the
+// token with its expiry as Unix seconds.
 func (s *GuestTokenService) IssueGuestToken(sessionID string) (string, int64, error) {
 	return platformauth.SignGuestToken(s.secret, sessionID, s.ttl, time.Now())
 }
 
-// NewGuestTokenValidator 返回 WS 握手校验闭包（hub.SetTokenValidator 注入，
-// 签名 func(sessionID, accessToken string) error）：验签 + 时效 + 会话绑定
-// 三层——token 合法但绑定其他 session 同样拒绝，防止拿 A 会话 token 握 B 会话。
+// NewGuestTokenValidator returns the WS handshake validation closure
+// (injected via hub.SetTokenValidator, signature
+// func(sessionID, accessToken string) error): three layers — signature,
+// freshness, and session binding. A valid token bound to another session is
+// still rejected, preventing a session-A token from handshaking session B.
 func NewGuestTokenValidator(secret string) func(sessionID, accessToken string) error {
 	return func(sessionID, accessToken string) error {
 		claims, err := platformauth.ParseGuestToken(secret, accessToken, time.Now())

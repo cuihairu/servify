@@ -1,7 +1,8 @@
-// history_adapter.go 历史消息批量标注契约（Phase 1 收尾，
-// docs/realtime-translation-design.md §1.5）：读向绑定与
-// RealtimeTranslateService 同构——工作台历史面是坐席读向（读访客消息的
-// 译文），由装配层构造期固定。
+// history_adapter.go is the historical message batch annotation contract
+// (Phase 1 wrap-up, docs/realtime-translation-design.md §1.5): the reading-
+// direction binding matches RealtimeTranslateService — the workspace history
+// face is the agent direction (reading visitor message translations), fixed at
+// construction by the assembly layer.
 package delivery
 
 import (
@@ -9,39 +10,47 @@ import (
 	"strings"
 )
 
-// HistoryTranslation 一页历史的批量译文：Texts 与输入同序等长、失败段为
-// 空串（调用方按段跳过标注）；TargetLang 供调用方盖章 §4.4 的
-// translation_lang 保留键。
+// HistoryTranslation is the batch translation of one history page: Texts
+// matches input order and length with failed segments empty (the caller skips
+// annotation per segment); TargetLang lets the caller stamp the §4.4
+// translation_lang retained key.
 type HistoryTranslation struct {
 	Texts      []string
 	TargetLang string
 }
 
-// HistoryTranslateService 历史消息批量翻译契约：把工作台一页历史里的待译
-// 文本批量译成该会话绑定读向的偏好语言。TranslateHistory：会话无偏好
-// 返回 (nil, nil)（静默跳过）；provider 未配置返回 ErrTranslationUnavailable。
+// HistoryTranslateService is the historical message batch translation
+// contract: batch-translate the pending texts of one workspace history page
+// into the conversation's bound reading-direction preference language.
+// TranslateHistory returns (nil, nil) for a conversation without a preference
+// (silent skip); ErrTranslationUnavailable when no provider is configured.
 type HistoryTranslateService interface {
-	// TargetLang 返回该会话绑定读向的偏好语言（无偏好为空串，静默跳过）：
-	// 调用方先按语言键查持久化译文缓存，命中即免 LLM 调用。
+	// TargetLang returns the preference language of the conversation's bound
+	// reading direction (empty string without a preference, a silent skip): the
+	// caller first checks the persisted translation cache by language key, and
+	// a hit skips the LLM call.
 	TargetLang(ctx context.Context, sessionID string) (string, error)
 	TranslateHistory(ctx context.Context, sessionID string, texts []string) (*HistoryTranslation, error)
 }
 
-// historyTranslateServiceAdapter 组合偏好读取与翻译门面（批量出站），
-// nil 安全面与实时适配器同口径。
+// historyTranslateServiceAdapter combines preference reading with the
+// translation facade (batch outbound); its nil-safety matches the realtime
+// adapter.
 type historyTranslateServiceAdapter struct {
 	translator TranslateInvoker
 	prefs      SessionPreferenceReader
 	viewer     string
 }
 
-// NewHistoryTranslateService 创建历史批量翻译服务（viewer 绑定该实例消费
-// 的偏好读向；工作台历史面用 agent 读向）。
+// NewHistoryTranslateService creates the historical batch translation service
+// (viewer binds the preference reading direction this instance consumes; the
+// workspace history face uses the agent direction).
 func NewHistoryTranslateService(translator TranslateInvoker, prefs SessionPreferenceReader, viewer string) HistoryTranslateService {
 	return &historyTranslateServiceAdapter{translator: translator, prefs: prefs, viewer: viewer}
 }
 
-// TargetLang 见 HistoryTranslateService 契约：只读偏好，不触翻译门面。
+// TargetLang mirrors the HistoryTranslateService contract: reads the
+// preference only, never touches the translation facade.
 func (a *historyTranslateServiceAdapter) TargetLang(ctx context.Context, sessionID string) (string, error) {
 	if a == nil || a.prefs == nil {
 		return "", ErrTranslationUnavailable
@@ -49,7 +58,7 @@ func (a *historyTranslateServiceAdapter) TargetLang(ctx context.Context, session
 	return a.prefs.GetSessionLanguage(ctx, sessionID, a.viewer)
 }
 
-// TranslateHistory 见 HistoryTranslateService 契约。
+// TranslateHistory mirrors the HistoryTranslateService contract.
 func (a *historyTranslateServiceAdapter) TranslateHistory(ctx context.Context, sessionID string, texts []string) (*HistoryTranslation, error) {
 	if a == nil || a.translator == nil || a.prefs == nil {
 		return nil, ErrTranslationUnavailable

@@ -12,10 +12,11 @@ import (
 	"servify/apps/server/internal/platform/eventbus"
 )
 
-// EventBusSubscriber 把会话服务过程事件投影为 ConversationEvent 流水
-// （Service Timeline，V1.0 收敛 B1，docs/v1-convergence-plan.md §3.1）。
-// 只做只读投影，不进入业务写路径；ticket.* 事件借工单的 SessionID
-// （来源会话）归入同一会话的 Timeline（B1-2）。
+// EventBusSubscriber projects service-process events into the
+// ConversationEvent ledger (Service Timeline, V1.0 convergence B1,
+// docs/v1-convergence-plan.md §3.1). It is a read-only projection and never
+// enters business write paths; ticket.* events join the same conversation's
+// Timeline via the ticket's SessionID (source conversation, B1-2).
 type EventBusSubscriber struct {
 	repo conversationapp.ConversationEventRepository
 }
@@ -38,37 +39,37 @@ func (s *EventBusSubscriber) Register(bus eventbus.Bus) {
 		conversationapp.ConversationCreatedEventName: {
 			conversationID: conversationIDFromEvent,
 			actorType:      "system",
-			summary:        "会话创建",
+			summary:        "Conversation created",
 		},
 		routingapp.RoutingAgentAssignedEventName: {
 			conversationID: conversationIDFromRoutingEvent,
 			actorType:      "routing",
-			summary:        "分配坐席",
+			summary:        "Agent assigned",
 		},
 		routingapp.RoutingTransferCompletedEventName: {
 			conversationID: conversationIDFromRoutingEvent,
 			actorType:      "routing",
-			summary:        "转接完成",
+			summary:        "Transfer completed",
 		},
 		ticketapp.TicketCreatedEventName: {
 			conversationID: conversationIDFromTicketEvent,
 			actorType:      "system",
-			summary:        "创建工单",
+			summary:        "Ticket created",
 		},
 		ticketapp.TicketAssignedEventName: {
 			conversationID: conversationIDFromTicketEvent,
 			actorType:      "system",
-			summary:        "工单分配",
+			summary:        "Ticket assigned",
 		},
 		ticketapp.TicketClosedEventName: {
 			conversationID: conversationIDFromTicketEvent,
 			actorType:      "system",
-			summary:        "关闭工单",
+			summary:        "Ticket closed",
 		},
 		ticketapp.TicketReopenedEventName: {
 			conversationID: conversationIDFromTicketEvent,
 			actorType:      "system",
-			summary:        "重开工单",
+			summary:        "Ticket reopened",
 		},
 	}
 	for name, projection := range registrations {
@@ -96,21 +97,23 @@ func (s *EventBusSubscriber) Register(bus eventbus.Bus) {
 	}
 }
 
-// conversationIDFromEvent 从 conversation 模块事件的聚合 ID
-// （"conversation:<id>"）提取会话 ID。
+// conversationIDFromEvent extracts the conversation ID from a conversation
+// module event's aggregate ID ("conversation:<id>").
 func conversationIDFromEvent(event eventbus.Event) string {
 	return trimAggregatePrefix(event.AggregateID(), "conversation:")
 }
 
-// conversationIDFromRoutingEvent 从 routing 模块事件的聚合 ID
-// （"routing:<sessionID>"）提取会话（session）ID。
+// conversationIDFromRoutingEvent extracts the session ID from a routing
+// module event's aggregate ID ("routing:<sessionID>").
 func conversationIDFromRoutingEvent(event eventbus.Event) string {
 	return trimAggregatePrefix(event.AggregateID(), "routing:")
 }
 
-// conversationIDFromTicketEvent 从工单事件提取来源会话 ID：工单事件聚合
-// 是 ticket:<id>，会话关联走事件携带的 SessionID；无来源会话（邮件建单
-// 等）返回空，投影跳过（Timeline 只覆盖会话视角）。
+// conversationIDFromTicketEvent extracts the source conversation ID from a
+// ticket event: the ticket aggregate is ticket:<id> and the conversation
+// association comes from the event's SessionID; without a source conversation
+// (email-created tickets, etc.) it returns empty and the projection is
+// skipped (the Timeline only covers the conversation view).
 func conversationIDFromTicketEvent(event eventbus.Event) string {
 	ticketEvent, ok := event.(ticketapp.TicketEvent)
 	if !ok || ticketEvent.SessionID == nil {
@@ -126,8 +129,9 @@ func trimAggregatePrefix(aggregateID string, prefix string) string {
 	return ""
 }
 
-// eventPayloadMarshal 仅供测试注入的 seam：json.Marshal 对 string/time
-// 载荷不会失败，测试替换它驱动载荷编码失败的降级分支。
+// eventPayloadMarshal is a test-injection seam: json.Marshal never fails on
+// string/time payloads, so tests replace it to drive the payload encoding
+// failure fallback branch.
 var eventPayloadMarshal = json.Marshal
 
 func encodeEventPayload(event eventbus.Event) string {

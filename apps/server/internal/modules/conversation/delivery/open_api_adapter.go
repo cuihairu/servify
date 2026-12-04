@@ -6,19 +6,22 @@ import (
 	conversationapp "servify/apps/server/internal/modules/conversation/application"
 )
 
-// OpenSessionListQuery 与 conversationapp.OpenSessionListQuery 同形，
-// handlers 经 delivery 契约引用，不直接 import application 层。
+// OpenSessionListQuery mirrors conversationapp.OpenSessionListQuery; handlers
+// reference it through the delivery contract without importing the
+// application layer directly.
 type OpenSessionListQuery = conversationapp.OpenSessionListQuery
 
-// OpenConversationReader 开放 API（X-API-Key service principal）只读能力的窄接口，
-// 由 conversationapp.Service 满足；写操作一律不暴露。
+// OpenConversationReader is the narrow interface for the open API's (X-API-Key
+// service principal) read-only capabilities, satisfied by
+// conversationapp.Service; write operations are never exposed.
 type OpenConversationReader interface {
 	ListConversations(ctx context.Context, query OpenSessionListQuery) ([]conversationapp.ConversationDTO, int64, error)
 	GetConversation(ctx context.Context, conversationID string) (*conversationapp.ConversationDTO, error)
 	ListRecentMessages(ctx context.Context, conversationID string, limit int) ([]conversationapp.ConversationMessageDTO, error)
 }
 
-// OpenConversationAdapter 将 conversationapp.Service 适配为开放 API 只读面。
+// OpenConversationAdapter adapts conversationapp.Service into the open API's
+// read-only surface.
 type OpenConversationAdapter struct {
 	service *conversationapp.Service
 }
